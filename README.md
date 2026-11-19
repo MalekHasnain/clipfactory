@@ -4,8 +4,11 @@ Your own YouTube clip maker — built from free, open tools (yt-dlp + Groq free 
 No license, no activation, no developer. 100% yours.
 
 ## What it does
-Paste a YouTube link → it downloads the audio → transcribes it with AI (Groq Whisper) →
-an AI picks the most viral-worthy moments → cuts them as MP4 clips into the `exports/` folder.
+**YouTube tab:** paste a link → downloads audio → transcribes with AI (Groq Whisper) →
+AI picks the most viral-worthy moments → cuts MP4 clips into `exports/`.
+
+**Local file tab:** pick an OBS recording or a downloaded video (scans Movies, Downloads,
+Desktop) → same AI pipeline, no download step.
 
 Best for: turning long stream VODs / videos into Shorts & TikTok clips.
 
