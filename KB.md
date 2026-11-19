@@ -55,6 +55,18 @@ ClipFactory/
 - **yt-dlp age/bot checks** → user ticks "Use Chrome cookies" (adds --cookies-from-browser chrome).
 - **yt-dlp version warning** on stderr is harmless (info: 2026.06.09 installed via pip on the Mac).
 
+## Battle scars (fixed 2026-11-19 — keep these fixed)
+- **Groq 413 on moment-picking:** single LLM calls must stay ≤ ~28k transcript chars
+  (WINDOW_CHARS). A 2h51m dense transcript at ~45k crashed with HTTP 413. Windowed
+  shortlist+rank path handles anything bigger.
+- **Transcript cache (.cache/<sha1-of-source>.json):** saved immediately after transcription,
+  BEFORE any risky step. Re-runs of the same URL/file skip transcription entirely. Never
+  remove this — a failed job used to throw away 80+ minutes of paced transcription.
+- **ffmpeg filter commas:** `-vf scale=-2:min(1080,ih)` FAILS ("Filter not found") — commas
+  split filter chains even inside parens. We probe height via ffprobe and use plain
+  `scale=-2:1080` only when source is taller than 1080.
+- **Groq error bodies are JSON** — parse error.message (groqErrText), don't grep "ERROR:".
+
 ## Quick diagnostics (run from this folder)
 - Server up? `curl -s localhost:4788/api/job` (hasKey must be true)
 - Server logs: whatever terminal/agent shell started `node server.mjs`
@@ -80,4 +92,7 @@ SmartScreen may warn on the bundled exes (unsigned) → "More info → Run anywa
 - e50f9f3 v1 — YouTube link → clips (proven on "Me at the zoo")
 - 993bb78 v1.1 — long-video efficiency (compact audio 11.5min→97s, 25-min chunks, 429 auto-pacing,
   windowed AI) — proven pacing live on a 2h51m stream VOD
-- v1.2 — local file import (OBS/downloads) + KB.md + Windows build (this version)
+- 005c151 v1.2 — local file import (OBS/downloads) + KB.md + Windows build
+- v1.2.1 — battle fixes: 28k window threshold (413), transcript cache + resume, real Groq
+  error messages, ffmpeg height-probe cut, work dir kept on failure. Both modes re-proven
+  (local: zoo clip 1s total; YouTube: zoo video 12s total)
