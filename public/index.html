@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ClipFactory — Your Own Clip Machine</title>
+<style>
+  :root { --bg:#0f1117; --card:#1a1d27; --line:#2a2e3c; --txt:#e8eaf2; --dim:#8b90a5; --acc:#ff5c39; --ok:#3ecf8e; --err:#ff6b6b; }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,'SF Pro Text',system-ui,sans-serif; }
+  body { background:var(--bg); color:var(--txt); min-height:100vh; padding:32px 16px; }
+  .wrap { max-width:880px; margin:0 auto; }
+  h1 { font-size:26px; } h1 span { color:var(--acc); }
+  .sub { color:var(--dim); margin:6px 0 24px; font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:var(--dim); margin:14px 0 6px; }
+  input[type=url], input[type=number] { width:100%; background:#12141c; color:var(--txt); border:1px solid var(--line); border-radius:9px; padding:12px 14px; font-size:15px; }
+  input:focus { outline:none; border-color:var(--acc); }
+  .row { display:flex; gap:12px; } .row > div { flex:1; }
+  button { background:var(--acc); color:#fff; border:none; border-radius:9px; padding:13px 22px; font-size:15px; font-weight:600; cursor:pointer; margin-top:18px; }
+  button:hover { filter:brightness(1.1); }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--txt); }
+  .check { display:flex; align-items:center; gap:8px; margin-top:14px; color:var(--dim); font-size:13px; }
+  .check input { width:16px; height:16px; }
+  .phase { display:inline-block; background:#12141c; border:1px solid var(--line); border-radius:99px; padding:6px 14px; font-size:13px; margin-bottom:12px; }
+  .phase.run { border-color:var(--acc); color:var(--acc); }
+  .phase.done { border-color:var(--ok); color:var(--ok); }
+  .phase.err { border-color:var(--err); color:var(--err); }
+  #log { background:#0b0d13; border:1px solid var(--line); border-radius:9px; padding:12px; font-family:ui-monospace,Menlo,monospace; font-size:12px; color:var(--dim); max-height:190px; overflow-y:auto; white-space:pre-wrap; }
+  .clip { border:1px solid var(--line); border-radius:11px; padding:14px 16px; margin-top:10px; background:#12141c; }
+  .clip .t { font-weight:700; font-size:15px; } .clip .h { color:var(--acc); font-size:13px; margin:3px 0; }
+  .clip .r { color:var(--dim); font-size:13px; } .clip .m { color:var(--ok); font-size:12px; margin-top:6px; font-family:ui-monospace,Menlo,monospace; }
+  .keybox input { margin-top:4px; }
+  .note { font-size:12px; color:var(--dim); margin-top:8px; line-height:1.5; }
+  .note a { color:var(--acc); }
+  .err-msg { color:var(--err); font-size:14px; margin-top:10px; white-space:pre-wrap; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Clip<span>Factory</span> 🎬</h1>
+  <div class="sub">Paste a YouTube link → AI finds the best moments → clips appear in your exports folder. 100% your own tool — no license, no activation.</div>
+
+  <div class="card keybox" id="keyCard">
+    <b>Step 1 — your free Groq key (one time only)</b>
+    <div class="note">The AI brain (speech-to-text + moment picking) runs on Groq's free tier. Create a free key at <a href="https://console.groq.com/keys" target="_blank">console.groq.com/keys</a> (sign in with Google → "Create API Key" → copy it), then paste below.</div>
+    <label>Groq API key (starts with gsk_)</label>
+    <input type="url" id="keyInput" placeholder="gsk_..." autocomplete="off">
+    <button id="saveKeyBtn">Save key</button>
+    <div class="err-msg" id="keyMsg"></div>
+  </div>
+
+  <div class="card">
+    <b>Step 2 — make clips</b>
+    <label>YouTube link (video or your stream VOD)</label>
+    <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=...">
+    <div class="row">
+      <div><label>How many clips?</label><input type="number" id="clipsWanted" value="5" min="1" max="10"></div>
+      <div><label>Min seconds</label><input type="number" id="minLen" value="20" min="5" max="180"></div>
+      <div><label>Max seconds</label><input type="number" id="maxLen" value="60" min="10" max="300"></div>
+    </div>
+    <div class="check"><input type="checkbox" id="useCookies"><span>Use Chrome cookies (tick this only if download fails — helps with age-restricted or fussy videos)</span></div>
+    <button id="startBtn">🎬 Make my clips</button>
+    <button class="ghost" id="openBtn">📂 Open exports folder</button>
+    <div class="err-msg" id="formMsg"></div>
+  </div>
+
+  <div class="card hidden" id="statusCard">
+    <span class="phase" id="phase">…</span>
+    <div id="log"></div>
+    <div id="clips"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let hasKey = false;
+
+async function poll() {
+  try {
+    const r = await fetch('/api/job');
+    const d = await r.json();
+    hasKey = d.hasKey;
+    $('keyCard').classList.toggle('hidden', d.hasKey);
+    const j = d.job;
+    if (!j) { $('statusCard').classList.add('hidden'); return; }
+    $('statusCard').classList.remove('hidden');
+    const p = $('phase');
+    p.className = 'phase ' + (j.status === 'running' ? 'run' : j.status === 'done' ? 'done' : 'err');
+    p.textContent = j.status === 'done' ? '✅ Done' : j.status === 'error' ? '❌ Failed' : '⏳ ' + j.phase + (j.title ? ' — ' + j.title : '');
+    $('log').textContent = j.log.slice(-12).join('\n');
+    if (j.error) $('formMsg').textContent = j.error;
+    $('clips').innerHTML = j.clips.map((c) =>
+      `<div class="clip"><div class="t">${esc(c.title)}</div><div class="h">Hook: ${esc(c.hook)}</div><div class="r">Why: ${esc(c.reason)}</div><div class="m">▶ ${fmtS(c.start)}–${fmtS(c.end)} · ${Math.round(c.end - c.start)}s · saved: ${esc(c.file.split('/').pop())}</div></div>`
+    ).join('');
+  } catch {}
+}
+setInterval(poll, 1500); poll();
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtS = (s) => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+
+$('saveKeyBtn').onclick = async () => {
+  $('keyMsg').textContent = '';
+  const r = await fetch('/api/key', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ key: $('keyInput').value }) });
+  const d = await r.json();
+  if (d.ok) { $('keyMsg').style.color = 'var(--ok)'; $('keyMsg').textContent = 'Key saved ✓ You never need to do this again.'; poll(); }
+  else { $('keyMsg').style.color = 'var(--err)'; $('keyMsg').textContent = d.error; }
+};
+
+$('startBtn').onclick = async () => {
+  $('formMsg').textContent = '';
+  const body = { url: $('url').value.trim(), clipsWanted: +$('clipsWanted').value, minLen: +$('minLen').value, maxLen: +$('maxLen').value, useCookies: $('useCookies').checked };
+  const r = await fetch('/api/job', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!d.ok) $('formMsg').textContent = d.error;
+  poll();
+};
+
+$('openBtn').onclick = () => fetch('/api/open', { method: 'POST' });
+</script>
+</body>
+</html>
