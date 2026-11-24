@@ -135,6 +135,21 @@ test('the final choosing step follows the AI ranking', async () => {
   assertInOrder(f.clips);
 });
 
+test('when the AI service fails for some parts, the shortfall says THAT — not "no more moments"', async () => {
+  const { llm, calls } = fakeMomentLlm();
+  const flaky = async (user) => {
+    if (/from part 2 of 5\b/.test(user) || /from part 4 of 5\b/.test(user)) throw new Error('HTTP 429 rate limited');
+    return llm(user);
+  };
+  const r = await run({ segments: makeSegments(3600), duration: 3600, wanted: 40, llm: flaky, log: () => {} });
+  assert.ok(r.made < 40 && r.made >= 20);
+  assert.equal(r.stats.failedParts, 2);
+  assert.match(r.notice, /You asked for 40 clips — \d+ were made\./);
+  assert.match(r.notice, /The AI service did not answer for 2 of 5 parts/);
+  assert.doesNotMatch(r.notice, /could not find more/);
+  assert.ok(calls.length >= 3);
+});
+
 test('if one part fails the others still give clips; if everything fails the error is passed on', async () => {
   const { llm } = fakeMomentLlm();
   let n = 0;

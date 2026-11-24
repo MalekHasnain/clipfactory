@@ -68,3 +68,15 @@ test('the shortfall message says what was asked, what was made and why', () => {
   assert.match(limitedOnly, /at most 15/);
   assert.doesNotMatch(limitedOnly, /could not find more/);
 });
+
+test('the shortfall message tells the TRUE reason: a failing AI service is not "no more moments"', () => {
+  const failed = shortfallNote(40, 10, 217, { minLen: 20, parts: 5, failedParts: 2 });
+  assert.match(failed, /You asked for 40 clips — 10 were made\./);
+  assert.match(failed, /The AI service did not answer for 2 of 5 parts of this video/);
+  assert.match(failed, /start the job again to retry/);
+  assert.doesNotMatch(failed, /could not find more/); // that would be a guess, not a fact
+  const one = shortfallNote(40, 10, 217, { minLen: 20, parts: 5, failedParts: 1 });
+  assert.match(one, /did not answer for 1 of 5 part of this video, so that part was not searched/);
+  assert.equal(shortfallNote(40, 40, 217, { minLen: 20, parts: 5, failedParts: 2 }), ''); // full count reached: nothing to explain
+  assert.match(shortfallNote(40, 10, 217, { minLen: 20, parts: 5, failedParts: 0 }), /could not find more/);
+});
