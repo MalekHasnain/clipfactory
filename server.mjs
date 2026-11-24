@@ -9,13 +9,13 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { APP_ROOT, DATA_DIR, PORT, hasGroqKey, hasZaiKey, saveEnvValue } from './lib/config.mjs';
-import { currentJob, startJob, recoverAfterRestart } from './lib/pipeline.mjs';
+import { currentJob, startJob } from './lib/jobRunner.mjs';
+import { recoverAfterRestart } from './lib/jobEnd.mjs';
 import { listJobs } from './lib/storage.mjs';
 import { localWhisper } from './lib/transcribe.mjs';
 import { nowLocal, stopToolsWhenAppCloses } from './lib/tools.mjs';
 
 stopToolsWhenAppCloses(); // a download or cut never keeps running after the app is closed
-await recoverAfterRestart(); // a job that was interrupted by closing the app is marked, small leftovers cleared
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const VIDEO_RE = /\.(mp4|mov|mkv|flv|ts|m4v|webm|avi)$/i;
@@ -113,4 +113,15 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => console.log(`ClipFactory ready -> http://localhost:${PORT}   (jobs folder: ${DATA_DIR})`));
+server.on('error', (e) => {
+  // A second copy of the app cannot take the port, so it stops here — before it could touch
+  // the running job of the first copy.
+  console.error(e.code === 'EADDRINUSE' ? `ClipFactory is already running — open http://localhost:${PORT}` : `ClipFactory could not start: ${e.message}`);
+  process.exit(1);
+});
+server.listen(PORT, '127.0.0.1', async () => {
+  // Only the copy of the app that owns the port comes here: it marks a job that was interrupted
+  // by closing the app and clears small temp leftovers.
+  await recoverAfterRestart();
+  console.log(`ClipFactory ready -> http://localhost:${PORT}   (jobs folder: ${DATA_DIR})`);
+});

@@ -248,6 +248,7 @@ async function poll() {
 setInterval(poll, 1500); poll(); loadJobs();
 
 $('startBtn').onclick = async () => {
+  if ($('startBtn').disabled) return; // a double-click starts nothing twice
   $('formMsg').textContent = '';
   let body;
   if (tab === 'local') {
@@ -261,9 +262,10 @@ $('startBtn').onclick = async () => {
   if (!(clips >= 1)) { $('formMsg').textContent = 'Enter how many clips you want (1 or more).'; return; }
   if (!(max > min)) { $('formMsg').textContent = '“Max seconds” must be bigger than “Min seconds”.'; return; }
   Object.assign(body, { clipsWanted: clips, minLen: min, maxLen: max, language: $('language').value, vision: $('vision').checked });
+  $('startBtn').disabled = true; // at once, so a second click cannot start a second job before the next refresh
   const d = await post('/api/job', body);
-  if (!d.ok) $('formMsg').textContent = d.error;
-  drawn = ''; lastStatus = ''; poll();
+  if (!d.ok && !/already running/.test(d.error)) $('formMsg').textContent = d.error; // a job already running is not an error to show
+  drawn = ''; lastStatus = ''; poll(); // the refresh re-enables the button when no job is running
 };
 
 $('saveKeyBtn').onclick = async () => {
