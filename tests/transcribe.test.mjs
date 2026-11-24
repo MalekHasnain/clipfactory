@@ -41,9 +41,55 @@ test('the same line repeated every few seconds is invented text and is removed',
   assert.equal(cleanSegments(few, 4000).length, 5); // three repeats are kept: real speech can repeat
 });
 
-test('known invented sign-off lines and sound tags are removed, real lines stay', () => {
-  const kept = cleanSegments([line(0), seg(100, 103, 'Thank you for watching.'), seg(110, 140, '*music*'), seg(150, 152, '[Applause]'), seg(160, 162, '(engine)'), seg(170, 175, 'The engine starts and we drive away.')], 4000);
+test('sound tags are removed; a sign-off line is removed only when it repeats', () => {
+  const once = cleanSegments([line(0), seg(100, 103, 'Thank you for watching.'), line(30), seg(200, 203, 'Thank you.'), seg(300, 305, 'The engine starts and we drive away.')], 4000);
+  assert.deepEqual(once.map((s) => s.text), [line(0).text, 'Thank you for watching.', line(30).text, 'Thank you.', 'The engine starts and we drive away.']); // said once, apart from other sign-offs: can be real speech
+  const repeated = cleanSegments([seg(100, 103, 'Thank you for watching.'), seg(105, 108, 'Thanks for watching.'), seg(110, 113, 'Thank you.'), seg(115, 118, 'Thank you.'), seg(120, 123, 'Thank you.'), line(40), seg(200, 201, 'Subscribe.')], 4000);
+  assert.deepEqual(repeated.map((s) => s.text), [line(40).text, 'Subscribe.']); // the invented group goes; one lone "Subscribe." after real speech stays
+  const twice = cleanSegments([seg(1, 2, 'Thank you.'), seg(3, 4, 'Thank you.')], 4000);
+  assert.equal(twice.length, 2); // "Thank you. Thank you." is a normal thing to say
+  const kept = cleanSegments([line(0), seg(110, 140, '*music*'), seg(150, 152, '[Applause]'), seg(160, 162, '(engine)'), seg(170, 175, 'The engine starts and we drive away.')], 4000);
   assert.deepEqual(kept.map((s) => s.text), [line(0).text, 'The engine starts and we drive away.']);
+});
+
+test('real speech that repeats a few times is kept; only a long run is treated as invented', () => {
+  const times = [10, 13, 16, 19, 22, 25, 28, 31];
+  const oh = (n) => times.slice(0, n).map((t) => seg(t, t + 1.5, 'Oh my god.'));
+  assert.equal(cleanSegments(oh(4), 4000).length, 4);
+  assert.equal(cleanSegments(oh(5), 4000).length, 5);
+  assert.equal(cleanSegments(oh(6), 4000).length, 0);
+  const loop = Array.from({ length: 934 }, (_, i) => seg(3414 + i, 3415 + i, 'We are going to be a little bit more.'));
+  assert.equal(cleanSegments([line(0), ...loop, line(700)], 4000).length, 2); // the real case from the owner's video
+});
+
+test('every language survives the cleaning — not only languages written with a–z', () => {
+  const lines = [
+    seg(0, 4, 'یہ ایک جملہ ہے جو اردو میں لکھا گیا ہے۔'),            // Urdu
+    seg(5, 9, 'यह हिंदी में लिखा गया एक वाक्य है।'),               // Hindi
+    seg(10, 14, 'هذه جملة مكتوبة باللغة العربية.'),                   // Arabic
+    seg(15, 19, 'دا په پښتو لیکیل شوې یوه جمله ده.'),                  // Pashto
+    seg(20, 24, 'این یک جمله به زبان فارسی است.'),                   // Persian
+    seg(25, 29, 'Это предложение написано на русском языке.'),     // Russian
+    seg(30, 34, '这是一句用中文写的句子。'),                             // Chinese
+    seg(35, 39, 'Sentence number 35 of the story about the plan.'), // English
+  ];
+  assert.deepEqual(cleanSegments(lines, 4000), lines);
+  assert.equal(cleanSegments([...lines, ...lines.map((l) => ({ ...l, start: l.start + 50, end: l.end + 50 })), ...lines.map((l) => ({ ...l, start: l.start + 100, end: l.end + 100 }))], 4000).length, 24); // a non-English video is never "language drift"
+  // the Urdu full stop and the Arabic question mark end a sentence too
+  assert.deepEqual(wordsToSentences([{ start: 1, end: 1.5, text: 'کیا' }, { start: 1.5, end: 2, text: 'آپ' }, { start: 2, end: 2.5, text: 'ٹھیک؟' }, { start: 3, end: 3.5, text: 'جی' }]), [{ start: 1, end: 2.5, text: 'کیا آپ ٹھیک؟' }, { start: 3, end: 3.5, text: 'جی' }]);
+  assert.match(transcriptText([lines[0]]), /^\[00:00\] یہ ایک جملہ/);
+  assert.equal(countWords(lines.slice(0, 1)), 10);
+});
+
+test('English lines with place names, brands or short foreign-looking words are never dropped as "another language"', () => {
+  const english = Array.from({ length: 12 }, (_, i) => line(i));
+  const tricky = [
+    seg(70, 74, 'We drive from Los Santos all the way to Las Venturas tonight.'),
+    seg(75, 79, 'I called an Uber and put on my fur coat.'),
+    seg(80, 84, 'The dove flew over the porch and I chose to follow it.'),
+    seg(85, 89, 'MIT researchers est. that aqua aux input works.'),
+  ];
+  assert.deepEqual(cleanSegments([...english, ...tricky], 4000).slice(-4), tricky);
 });
 
 test('lines that drifted into another language are removed when they are a small minority', () => {
