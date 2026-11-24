@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 // Point the transcript store at a private cache folder BEFORE any app file is loaded
-// (app files read their settings the moment they load — so they are loaded here, not imported on top).
+// (app files read their settings the moment they load — so they are loaded here, not imported
+// on top), and prove it before anything is called.
 const dir = await mkdtemp(path.join(tmpdir(), 'cf-cache-test-'));
 const cacheDir = path.join(dir, 'cache');
 process.env.CLIPFACTORY_CACHE_DIR = cacheDir;
@@ -14,9 +15,10 @@ const { readJson } = await import('../lib/storage.mjs');
 const { CACHE_DIR } = await import('../lib/config.mjs');
 after(() => rm(dir, { recursive: true, force: true }));
 
-test('the test store uses the private cache folder, never the real one', () => {
-  assert.equal(CACHE_DIR, cacheDir);
-});
+const privatePaths = () => {
+  assert.equal(CACHE_DIR, cacheDir, 'cache must be the private test folder');
+  assert.ok(cacheDir.startsWith(tmpdir()));
+};
 
 const yt = { source: 'youtube', url: 'https://youtu.be/abc123', videoId: 'abc123' };
 const segs = [{ start: 0, end: 4, text: 'One two three.' }, { start: 10, end: 12, text: 'Four five six.' }];
@@ -44,6 +46,7 @@ test('nothing is saved for an unknown video', async () => {
 });
 
 test('a saved transcript is read back and cleaned against the real video length', async () => {
+  privatePaths();
   const key = await store.transcriptKey(yt);
   await store.saveCached(key, yt, segs, 'whisper-local');
   assert.deepEqual(await store.loadCached(key, 300), segs);
@@ -55,6 +58,7 @@ test('a saved transcript is read back and cleaned against the real video length'
 });
 
 test('an old-style save without the engine mark, or a damaged file, is not trusted', async () => {
+  privatePaths();
   const key = await store.transcriptKey(yt);
   const file = path.join(cacheDir, (await readdir(cacheDir))[0]);
   await writeFile(file, JSON.stringify({ source: yt.url, segments: segs }));

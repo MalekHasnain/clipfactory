@@ -9,10 +9,13 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { APP_ROOT, DATA_DIR, PORT, hasGroqKey, hasZaiKey, saveEnvValue } from './lib/config.mjs';
-import { currentJob, startJob } from './lib/pipeline.mjs';
+import { currentJob, startJob, recoverAfterRestart } from './lib/pipeline.mjs';
 import { listJobs } from './lib/storage.mjs';
 import { localWhisper } from './lib/transcribe.mjs';
-import { nowLocal } from './lib/tools.mjs';
+import { nowLocal, stopToolsWhenAppCloses } from './lib/tools.mjs';
+
+stopToolsWhenAppCloses(); // a download or cut never keeps running after the app is closed
+await recoverAfterRestart(); // a job that was interrupted by closing the app is marked, small leftovers cleared
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const VIDEO_RE = /\.(mp4|mov|mkv|flv|ts|m4v|webm|avi)$/i;

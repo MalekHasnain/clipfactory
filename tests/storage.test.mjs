@@ -30,6 +30,12 @@ test('job folder names carry the number and the video title', () => {
   assert.equal(padNumber(1), '001');
   assert.equal(padNumber(1234), '1234');
   assert.equal(jobFolderName(7, 'GTA 6: ALL ENDINGS?'), '007 - GTA 6 ALL ENDINGS');
+  // the folder carries the whole video title (YouTube titles are at most 100 characters)
+  const full = 'GTA 6 - ALL 15 ENDINGS (True, Good, Bad, Psycho, Couple, Single) | Grand Theft Auto VI 100%';
+  assert.equal(jobFolderName(1, full), '001 - GTA 6 - ALL 15 ENDINGS (True, Good, Bad, Psycho, Couple, Single) Grand Theft Auto VI 100%');
+  const longest = Array.from({ length: 100 }, (_, i) => String.fromCharCode(97 + (i % 26))).join('');
+  assert.ok(Array.from(jobFolderName(2, longest)).length <= 120 + 6);
+  assert.ok(Buffer.byteLength(jobFolderName(3, '🎬'.repeat(100)), 'utf8') <= 255); // never longer than a folder name may be
   assert.ok(JOB_DIR_RE.test('001 - GTA 6 ALL ENDINGS'));
   assert.ok(!JOB_DIR_RE.test('GTA 6 ALL ENDINGS'));
   assert.ok(!JOB_DIR_RE.test('1 - GTA 6'));
