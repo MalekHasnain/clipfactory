@@ -100,6 +100,25 @@ test('a flickering watermark above the dialogue is left out; a second subtitle l
   assert.deepEqual(subtitleLinesFromFrames(pair).map((l) => l.text), ['Stupid Get in the car', "It's okay. It'll all be over soon."]);
 });
 
+test('a watermark that is read in every picture, higher up than the dialogue, never decides where the subtitles are', () => {
+  // from job 001, clip 2: 51 pictures; the dialogue sits lower than the watermark and is read less often
+  const say = (text) => ({ text, x: 0.2, y: 0.18, w: 0.6, h: 0.03 });
+  const mark = (text) => ({ text, x: 0.42, y: 0.54, w: 0.16, h: 0.03 });
+  const marks = ['GUN', 'BEN-GUN', 'BEN', 'GUN', 'BE', 'N-GUN', 'BEI', ':N-GUN', 'BEN GUN', 'BEK', 'FGUN', 'BEN SUN', 'BÈi'];
+  const said = [say("This life, with all the... noise. It's over."), say("This life, with all the... noise. It's over."), say('You ready for that? The boring shit?'), say('You ready for that? The boring shit?'), say("Raul said from here on out, it's just minivans and dirty diapers."), say('Yeah, no shit.'), say("Y'know, once we get this pardon..."), say('Everything changes.')];
+  const frames = said.map((line, i) => frame([line, mark(marks[i]), { text: 'PROCEED', x: 0.9, y: 0.18, w: 0.08, h: 0.03 }]));
+  assert.deepEqual(subtitleLinesFromFrames(frames).map((l) => l.text), ["This life, with all the... noise. It's over.", 'You ready for that? The boring shit?', "Raul said from here on out, it's just minivans and dirty diapers.", 'Yeah, no shit.', "Y'know, once we get this pardon...", 'Everything changes.']); // the dialogue, and not one letter of the watermark
+  // nothing that is dialogue of its own → no subtitles at all (nothing is invented from fragments)
+  assert.deepEqual(subtitleLinesFromFrames(marks.map((text) => frame([mark(text)]))), []);
+});
+
+test('a task text shown as often as the dialogue, under it, is the game\'s — also when it stays the same while the dialogue changes', () => {
+  const say = (text) => ({ text, x: 0.25, y: 0.1, w: 0.5, h: 0.028 });
+  const task = { text: 'Get in the car', x: 0.45, y: 0.03, w: 0.1, h: 0.025 };
+  const frames = ['Hey, hey.', 'Hey, hey.', 'It\'s Leonida, baby.', 'It\'s Leonida, baby.', "Everybody thinks they're Jack fuckin' Howitzer.", 'Dirty, dope fiendin\' bums!', 'Dirty, dope fiendin\' bums!', 'Look what the law chased in...'].map((text) => frame([say(text), task]));
+  assert.deepEqual(subtitleLinesFromFrames(frames).map((l) => l.text), ['Hey, hey.', "It's Leonida, baby.", "Everybody thinks they're Jack fuckin' Howitzer.", "Dirty, dope fiendin' bums!", 'Look what the law chased in...']);
+});
+
 test('text that stays on screen like a banner is not a subtitle', () => {
   const banner = Array.from({ length: 24 }, () => frame([box('Meet me at the docks')])) // 12 seconds of the same line: a banner
     .concat(Array.from({ length: 4 }, () => frame([box('Fine. See you there.')]))); // then two seconds of a real line
