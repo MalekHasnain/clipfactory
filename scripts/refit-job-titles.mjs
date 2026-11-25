@@ -2,7 +2,8 @@
 // them to new jobs by itself). Use it after the title rules changed.
 // It renames clip files and their text packs, rewrites ALL CLIPS.txt, upload pack.csv and the
 // job record. Titles and hook titles already matching the rules are left as they are.
-// Every clip is checked before the first file is renamed, so nothing is ever left half changed.
+// Every clip is checked before the first file is renamed, so nothing is ever left half changed;
+// a run that is interrupted is finished by the next start of this script or of retitle-job.mjs.
 // The old text packs are kept in "job info/old titles/".
 // Usage: node scripts/refit-job-titles.mjs "<job folder>"
 import { existsSync } from 'node:fs';
@@ -16,7 +17,8 @@ const usage = 'Usage: node scripts/refit-job-titles.mjs "<job folder>"';
 if (!jobDir || !existsSync(metaFileOf(jobDir))) { console.error(usage); process.exit(1); }
 let job;
 try { job = await readJob(jobDir); } catch (e) { console.error(`${e.message} Nothing was changed.`); process.exit(1); }
-const { meta, keywords } = job;
+const { meta, keywords, resumed } = job;
+if (resumed) console.log('An interrupted title change of this job was finished first (nothing was lost).');
 if (!Array.isArray(meta.clips) || !meta.clips.length) { console.log('This job has no clips. Nothing to do.'); process.exit(0); }
 
 const main = keywords.main || '';

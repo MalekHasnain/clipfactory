@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, writeFile, rm, readdir, readFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, readdir, readFile, mkdir, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,7 +85,8 @@ before(async () => {
         duplicate: 'GTA 6: Third Clip Title Here',
         foreign: 'GTA 6: Foreign Clip Title Here',
       }[mode] || `GTA 6: Fresh Title Number ${n} From The AI`);
-      const clips = numbers.map((n) => ({ title: title(n), alt_titles: ['GTA 6: Other Angle'], description: `Clip ${n} shows a brand new description written by the stand-in service.`, tags: ['gta 6', 'vice city'] }));
+      const alts = mode === 'samehook' ? ['GTA 6: Alt 1', 'GTA 6: Brand New Hook'] : ['GTA 6: Other Angle'];
+      const clips = numbers.map((n) => ({ title: title(n), alt_titles: alts, description: `Clip ${n} shows a brand new description written by the stand-in service.`, tags: ['gta 6', 'vice city'] }));
       res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ clips }) } }] }));
     });
   });
@@ -114,8 +115,12 @@ test('one bad title is asked again: file, packs, combined files, record and the 
   const dry = await run(jobDir, '--only', '2', '--dry-run');
   assert.match(dry, /clip 2: "GTA 6 - Put the Law, Chase, Did"  →  "GTA 6 - Fresh Title Number 1 From The AI"/);
   assert.match(dry, /Dry run: nothing was renamed\./);
-  assert.deepEqual(await snapshot(jobDir), before);
+  const afterDry = await snapshot(jobDir);
+  delete afterDry['job info']['job info/proposed titles.json']; // the only new thing: the saved proposal of this dry run
+  assert.deepEqual(afterDry, before);
   assert.equal((await readJson(path.join(jobDir, 'job info', 'job.json'))).clips[1].title, TITLES[1]);
+  const proposal = await readJson(path.join(jobDir, 'job info', 'proposed titles.json'));
+  assert.deepEqual([proposal.before, proposal.changes.map((ch) => [ch.n, ch.from, ch.to])], [TITLES, [[2, TITLES[1], 'GTA 6 - Fresh Title Number 1 From The AI']]]);
 
   const out = await run(jobDir, '--only', '2');
   assert.match(out, /Asking the AI for new titles for 1 of 3 clips of "GTA 6 - Test Video"/);
@@ -214,7 +219,72 @@ test("two clips that get each other's old names are both kept (renamed in two st
   assert.equal(await text(jobDir, 'clips', 'GTA 6 - Put the Law, Chase, Did.mp4'), `VIDEO ${TITLES[2]}`); // …and clip 3's video has clip 2's old name
   const meta = await readJson(path.join(jobDir, 'job info', 'job.json'));
   assert.deepEqual(meta.clips.map((c) => [c.title, c.start]), [['GTA 6 - First Clip Title Is Here', 0], ['GTA 6 - Third Clip Title Here', 30], ['GTA 6 - Put the Law, Chase, Did', 60]]);
+  // the text packs: every old pack is put away BEFORE a new one is written under that name
+  const clips = makeClips();
+  const packOfClip2 = await text(jobDir, 'upload pack', 'GTA 6 - Third Clip Title Here.txt'); // now clip 2's new pack
+  assert.match(packOfClip2, /\nGTA 6 - Third Clip Title Here\n/);
+  assert.match(packOfClip2, /DESCRIPTION\nClip 1 shows a brand new description/); // clip 2 was the first clip asked
+  const packOfClip3 = await text(jobDir, 'upload pack', 'GTA 6 - Put the Law, Chase, Did.txt'); // now clip 3's new pack
+  assert.match(packOfClip3, /DESCRIPTION\nClip 2 shows a brand new description/);
+  // …and the archive holds the real old packs, not a new one written under an old name
+  assert.equal(await text(jobDir, 'job info', 'old titles', '1', 'GTA 6 - Third Clip Title Here.txt'), packText(clips[2], clips[2], 'GTA 6 - Test Video'));
+  assert.equal(await text(jobDir, 'job info', 'old titles', '1', 'GTA 6 - Put the Law, Chase, Did.txt'), 'old pack');
+  assert.match(await text(jobDir, 'upload pack', 'ALL CLIPS.txt'), /GTA 6 - Third Clip Title Here\.mp4\n=+\nTITLE[^\n]*\nGTA 6 - Third Clip Title Here\n/);
   mode = 'good';
+});
+
+test('a title change that was interrupted after a clip was moved aside is finished by the next start — no clip lost', async () => {
+  const jobDir = await makeJob('010 - Interrupted');
+  const clips = makeClips();
+  const NEW = 'GTA 6 - Fresh Title Number 1 From The AI';
+  const planned = clips.map((c, i) => (i === 1 ? { ...c, title: NEW, file: `clips/${NEW}.mp4`, description: 'the planned description' } : c));
+  // the state a crash leaves after step 1: the clip sits in the staging folder, the plan is on disk, nothing else happened
+  const staging = path.join(jobDir, 'clips', '.renaming');
+  await mkdir(staging, { recursive: true });
+  await rename(path.join(jobDir, clips[1].file), path.join(staging, '0'));
+  await writeFile(path.join(staging, 'plan.json'), JSON.stringify({ moves: [{ key: '0', from: path.basename(clips[1].file), to: `${NEW}.mp4` }], extras: ['clips - blurred background'], clips: planned, logLine: 'TEST: the interrupted change' }));
+  const out = await run(jobDir, '--only', '1', '--dry-run'); // any start of a title script finishes it first
+  assert.match(out, /An interrupted title change of this job was finished first \(nothing was lost\)\./);
+  assert.deepEqual(await names(jobDir, 'clips'), ['GTA 6 - First Clip Title Is Here.mp4', `${NEW}.mp4`, 'GTA 6 - Third Clip Title Here.mp4']);
+  assert.equal(await text(jobDir, 'clips', `${NEW}.mp4`), `VIDEO ${TITLES[1]}`); // the same clip, under its planned name
+  assert.equal(await text(jobDir, 'clips - blurred background', `${NEW}.mp4`), `BLURRED ${TITLES[1]}`); // and the second format too
+  assert.ok(!(await names(jobDir, 'clips')).includes('.renaming'));
+  assert.ok(!(await names(jobDir, 'clips - blurred background')).includes('.renaming'));
+  const meta = await readJson(path.join(jobDir, 'job info', 'job.json'));
+  assert.deepEqual([meta.clips[1].title, meta.clips[1].file, meta.clips[1].description], [NEW, `clips/${NEW}.mp4`, 'the planned description']);
+  assert.equal(await text(jobDir, 'upload pack', `${NEW}.txt`), packText(planned[1], planned[1], 'GTA 6 - Test Video'));
+  assert.equal(await text(jobDir, 'job info', 'old titles', '1', 'GTA 6 - Put the Law, Chase, Did.txt'), 'old pack');
+  assert.match(await text(jobDir, 'job info', 'log.txt'), /TEST: the interrupted change/);
+  // an empty staging folder (nothing had been moved yet) is simply cleared
+  await mkdir(path.join(jobDir, 'clips', '.renaming'), { recursive: true });
+  const before = await snapshot(jobDir);
+  const again = await run(jobDir, '--only', '2');
+  assert.doesNotMatch(again, /interrupted title change/);
+  assert.ok(!(await names(jobDir, 'clips')).includes('.renaming'));
+});
+
+test('interrupted in the middle of swapping two names: both clips come out whole, each under its planned name', async () => {
+  const jobDir = await makeJob('011 - Interrupted swap');
+  const clips = makeClips();
+  const A = path.basename(clips[1].file); // clip 2's old name
+  const B = path.basename(clips[2].file); // clip 3's old name
+  const planned = clips.map((c, i) => (i === 1 ? { ...c, title: TITLES[2], file: `clips/${B}` } : i === 2 ? { ...c, title: TITLES[1], file: `clips/${A}` } : c));
+  // step 1 done for both; step 2 done for the first: clip 2's video already sits under clip 3's old name
+  const staging = path.join(jobDir, 'clips', '.renaming');
+  await mkdir(staging, { recursive: true });
+  await rename(path.join(jobDir, 'clips', A), path.join(staging, '0'));
+  await rename(path.join(jobDir, 'clips', B), path.join(staging, '1'));
+  await rename(path.join(staging, '0'), path.join(jobDir, 'clips', B));
+  await writeFile(path.join(staging, 'step 1 done'), '');
+  await writeFile(path.join(staging, 'plan.json'), JSON.stringify({ moves: [{ key: '0', from: A, to: B }, { key: '1', from: B, to: A }], extras: ['clips - blurred background'], clips: planned, logLine: 'TEST: the interrupted swap' }));
+  const out = await run(jobDir, '--only', '1', '--dry-run');
+  assert.match(out, /finished first \(nothing was lost\)/);
+  assert.equal(await text(jobDir, 'clips', B), `VIDEO ${TITLES[1]}`); // clip 2's video under clip 3's old name…
+  assert.equal(await text(jobDir, 'clips', A), `VIDEO ${TITLES[2]}`); // …and clip 3's video under clip 2's old name
+  assert.equal(await text(jobDir, 'clips - blurred background', B), `BLURRED ${TITLES[1]}`);
+  assert.equal(await text(jobDir, 'clips - blurred background', A), `BLURRED ${TITLES[2]}`);
+  assert.ok(!(await names(jobDir, 'clips')).includes('.renaming'));
+  assert.deepEqual((await readJson(path.join(jobDir, 'job info', 'job.json'))).clips.map((c) => c.title), [TITLES[0], TITLES[2], TITLES[1]]);
 });
 
 test("a file that is in the way but is not one of this job's clips stops everything before anything is renamed", async () => {
@@ -255,4 +325,51 @@ test('every clip can be asked again at once', async () => {
   assert.match(out, /Done: 3 clips renamed/);
   assert.deepEqual(await names(jobDir, 'clips'), ['GTA 6 - Fresh Title Number 1 From The AI.mp4', 'GTA 6 - Fresh Title Number 2 From The AI.mp4', 'GTA 6 - Fresh Title Number 3 From The AI.mp4']);
   assert.deepEqual(await names(jobDir, 'job info', 'old titles', '1'), ['GTA 6 - First Clip Title Is Here.txt', 'GTA 6 - Put the Law, Chase, Did.txt', 'GTA 6 - Third Clip Title Here.txt', 'README.txt']);
+});
+
+test('the dry run saves its proposal; --apply applies exactly that, without asking the AI again', async () => {
+  const jobDir = await makeJob('012 - Apply');
+  const askedBefore = seen.length;
+  const dry = await run(jobDir, '--only', '2', '--dry-run');
+  const proposed = dry.match(/→  "([^"]+)"/)[1];
+  assert.equal(proposed, 'GTA 6 - Fresh Title Number 1 From The AI');
+  assert.match(dry, /This proposal is saved — apply exactly these titles with:  --apply/);
+  assert.equal(seen.length - askedBefore, 1);
+  // the AI would answer differently now — the proposal must still be what is applied
+  mode = 'foreign';
+  const out = await run(jobDir, '--apply');
+  assert.equal(seen.length - askedBefore, 1, 'the AI was not asked again');
+  assert.match(out, /applied as shown\./);
+  assert.deepEqual(await names(jobDir, 'clips'), ['GTA 6 - First Clip Title Is Here.mp4', `${proposed}.mp4`, 'GTA 6 - Third Clip Title Here.mp4']);
+  assert.equal((await readJson(path.join(jobDir, 'job info', 'job.json'))).clips[1].title, proposed);
+  mode = 'good';
+  // without a proposal, or with other options, or on a job that changed since: refused, nothing touched
+  const fresh = await makeJob('013 - No proposal');
+  assert.match(await runFail(fresh, '--apply'), /There is no saved proposal for this job — run with --dry-run first\./);
+  assert.match(await runFail(fresh, '--apply', '--only', '2'), /--apply cannot be combined with/);
+  assert.match(await runFail(fresh, '--apply', '--dry-run'), /--apply cannot be combined with/);
+  const changed = await makeJob('014 - Changed job');
+  await run(changed, '--only', '2', '--dry-run');
+  const meta = await readJson(path.join(changed, 'job info', 'job.json'));
+  meta.clips[0].title = 'GTA 6 - Renamed By Hand';
+  await writeFile(path.join(changed, 'job info', 'job.json'), JSON.stringify(meta));
+  const before = await snapshot(changed);
+  assert.match(await runFail(changed, '--apply'), /This job changed since the proposal was made — run with --dry-run again\./);
+  assert.deepEqual(await snapshot(changed), before);
+});
+
+test('a missing clip file stops before the AI is asked; a hook title another clip already has is not given again', async () => {
+  const missing = await makeJob('015 - Missing clip');
+  await rm(path.join(missing, 'clips', `${TITLES[2]}.mp4`));
+  const askedBefore = seen.length;
+  assert.match(await runFail(missing, '--only', '2'), /Missing clip file: clips\/GTA 6 - Third Clip Title Here\.mp4 — stopped\. Nothing was changed\./);
+  assert.equal(seen.length, askedBefore); // nobody was asked
+
+  const jobDir = await makeJob('016 - Same hook title');
+  mode = 'samehook';
+  await run(jobDir, '--only', '2');
+  const meta = await readJson(path.join(jobDir, 'job info', 'job.json'));
+  assert.deepEqual(meta.clips[0].altTitles, ['GTA 6: Alt 1']); // clip 1 keeps its hook title…
+  assert.deepEqual(meta.clips[1].altTitles, ['GTA 6: Brand New Hook']); // …so it is not given to clip 2 as well
+  mode = 'good';
 });
