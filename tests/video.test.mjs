@@ -103,6 +103,17 @@ test('landscape is still possible: exact length, picture not enlarged, bigger on
   assert.deepEqual((await probeFile(small)).width, 854);
   assert.equal((await probeFile(small)).height, 480); // 1280×720 brought down to 480 lines
   assert.equal((await probeFile(small)).audioCodec, '');
+
+  // a portrait (phone) video in this format is brought down by its width — it used to fail on every clip
+  const tall = await makeTestVideo(path.join(dir, 'tall.mp4'), { seconds: 3, width: 720, height: 1280 });
+  const tdims = await probeFile(tall);
+  assert.equal(pictureFilter('landscape', tdims, 480), 'scale=480:-2');
+  const narrow = path.join(dir, 'narrow.mp4');
+  await cutLocal({ quality: 480, layout: 'landscape' }, tall, tdims, { start: 0, end: 2 }, narrow);
+  const n = await probeFile(narrow);
+  assert.deepEqual([n.width, n.height], [480, 854]);
+  assert.deepEqual(outputSize('landscape', tdims, 480), { width: 480, height: 854 }); // what the app says it will make
+  assert.equal(n.audioCodec, 'aac');
 });
 
 test('a video that is already vertical stays whole in every vertical style', async () => {
