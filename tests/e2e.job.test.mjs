@@ -95,7 +95,8 @@ test('a whole job with a local recording: speech → moments → keyword titles 
     assert.ok(c.seconds >= 5 && c.seconds <= 16, `clip length ${c.seconds}s`);
     const { probeFile } = await import('../lib/video.mjs');
     const made = await probeFile(path.join(folder, c.file));
-    assert.ok(Math.abs(made.duration - c.seconds) < 1.5 && made.width > 0, 'the clip file is a real video of the right length');
+    assert.ok(Math.abs(made.duration - c.seconds) < 1.5, 'the clip file is a real video of the right length');
+    assert.deepEqual([made.width, made.height], [1080, 1920], 'a Short is a vertical 1080×1920 video');
     const pack = await readFile(path.join(folder, 'upload pack', `${path.basename(c.file, '.mp4')}.txt`), 'utf8');
     for (const part of [c.title, 'MORE HOOK TITLES', 'DESCRIPTION', 'TAGS', 'HASHTAGS', 'Time in the source video:']) assert.ok(pack.includes(part), `pack is missing ${part}`);
   }

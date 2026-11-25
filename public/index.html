@@ -86,10 +86,12 @@
       <label for="url">YouTube link (video or your stream after it ends)</label>
       <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=...">
       <div class="row" style="margin-top:12px">
-        <div><label for="quality" style="margin-top:0">Video quality</label>
+        <div><label for="quality" style="margin-top:0">Video quality (YouTube)</label>
           <select id="quality">
-            <option value="1080" selected>1080p — best picture</option>
-            <option value="720">720p — faster download</option>
+            <option value="720" selected>720p — smaller, faster download</option>
+            <option value="1080">1080p — sharper zoomed Shorts</option>
+            <option value="1440">1440p — very sharp, big download</option>
+            <option value="2160">4K 2160p — sharpest, biggest download</option>
             <option value="480">480p — smallest file</option>
           </select></div>
         <div><label for="language" style="margin-top:0">Spoken language</label>
@@ -123,6 +125,14 @@
       <input type="url" id="topic" placeholder="e.g. GTA 6 gameplay — recording names are often only a date">
       <div class="sub" style="margin:8px 0 0">The list shows the newest videos in Movies, Videos, Downloads and Desktop.</div>
     </div>
+
+    <label for="layout">Clip format</label>
+    <select id="layout">
+      <option value="fill" selected>Vertical Short — zoomed to fill the phone screen</option>
+      <option value="blur">Vertical Short — whole picture sharp, blurred background</option>
+      <option value="landscape">Landscape — wide, like the original video (not a Short)</option>
+    </select>
+    <div class="sub" id="layoutNote" style="margin:8px 0 0">A Short is a vertical 1080×1920 video. Zoomed clips come from the middle of the picture, so they look softer from a low-quality video; the blurred-background style stays sharp at any quality.</div>
 
     <div class="row" style="margin-top:4px">
       <div><label for="clipsWanted">How many clips?</label><input type="number" id="clipsWanted" value="10" min="1" max="200"></div>
@@ -261,7 +271,7 @@ $('startBtn').onclick = async () => {
   const clips = Number($('clipsWanted').value), min = Number($('minLen').value), max = Number($('maxLen').value);
   if (!(clips >= 1)) { $('formMsg').textContent = 'Enter how many clips you want (1 or more).'; return; }
   if (!(max > min)) { $('formMsg').textContent = '“Max seconds” must be bigger than “Min seconds”.'; return; }
-  Object.assign(body, { clipsWanted: clips, minLen: min, maxLen: max, language: $('language').value, vision: $('vision').checked });
+  Object.assign(body, { clipsWanted: clips, minLen: min, maxLen: max, language: $('language').value, vision: $('vision').checked, layout: $('layout').value });
   $('startBtn').disabled = true; // at once, so a second click cannot start a second job before the next refresh
   const d = await post('/api/job', body);
   if (!d.ok && !/already running/.test(d.error)) $('formMsg').textContent = d.error; // a job already running is not an error to show
