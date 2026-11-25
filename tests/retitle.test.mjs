@@ -10,7 +10,7 @@ import { mkdtemp, writeFile, rm, readdir, readFile, mkdir, rename } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJobFolders, readJson } from '../lib/storage.mjs';
+import { createJobFolders, readJson, writeJson } from '../lib/storage.mjs';
 import { packText } from '../lib/packs.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'retitle-job.mjs');
@@ -50,6 +50,7 @@ async function makeJob(name, { clips = makeClips(), keywords, extra = true } = {
   return jobDir;
 }
 const names = async (...subs) => (await readdir(path.join(...subs))).sort();
+const metaOf = async (jobDir) => readJson(path.join(jobDir, 'job info', 'job.json'));
 // The script runs as a separate program, started WITHOUT blocking this process: its questions go
 // to the stand-in AI in this process, which can only answer while this process is free to do so.
 const start = (jobDir, ...args) => promisify(execFile)(process.execPath, [SCRIPT, jobDir, ...args], { env, timeout: 60000, killSignal: 'SIGKILL' });
@@ -261,6 +262,28 @@ test('a title change that was interrupted after a clip was moved aside is finish
   const again = await run(jobDir, '--only', '2');
   assert.doesNotMatch(again, /interrupted title change/);
   assert.ok(!(await names(jobDir, 'clips')).includes('.renaming'));
+});
+
+test('interrupted right after the renames (record already new, old text packs still under their old names): the old packs are still put away', async () => {
+  const jobDir = await makeJob('017 - Interrupted before the packs');
+  const clips = makeClips();
+  const NEW = 'GTA 6 - Fresh Title Number 1 From The AI';
+  const planned = clips.map((c, i) => (i === 1 ? { ...c, title: NEW, file: `clips/${NEW}.mp4`, description: 'the planned description' } : c));
+  // the state a crash leaves after step 2 and the record write: the clip has its new name, the old pack is still there
+  const staging = path.join(jobDir, 'clips', '.renaming');
+  await mkdir(staging, { recursive: true });
+  await rename(path.join(jobDir, clips[1].file), path.join(jobDir, 'clips', `${NEW}.mp4`));
+  await rename(path.join(jobDir, 'clips - blurred background', path.basename(clips[1].file)), path.join(jobDir, 'clips - blurred background', `${NEW}.mp4`));
+  await writeFile(path.join(staging, 'step 1 done'), '');
+  await writeFile(path.join(staging, 'plan.json'), JSON.stringify({ moves: [{ key: '0', from: path.basename(clips[1].file), to: `${NEW}.mp4` }], extras: ['clips - blurred background'], clips: planned, oldFiles: clips.map((c) => c.file), logLine: 'TEST: interrupted before the packs' }));
+  await writeJson(path.join(jobDir, 'job info', 'job.json'), { ...(await metaOf(jobDir)), clips: planned });
+  const out = await run(jobDir, '--only', '1', '--dry-run');
+  assert.match(out, /finished first \(nothing was lost\)/);
+  assert.equal(await text(jobDir, 'clips', `${NEW}.mp4`), `VIDEO ${TITLES[1]}`);
+  assert.equal(await text(jobDir, 'upload pack', `${NEW}.txt`), packText(planned[1], planned[1], 'GTA 6 - Test Video'));
+  assert.equal(await text(jobDir, 'job info', 'old titles', '1', 'GTA 6 - Put the Law, Chase, Did.txt'), 'old pack'); // found under its OLD name and kept
+  assert.ok(!(await names(jobDir, 'upload pack')).includes('GTA 6 - Put the Law, Chase, Did.txt')); // nothing stale left behind
+  assert.match(await text(jobDir, 'job info', 'log.txt'), /TEST: interrupted before the packs/);
 });
 
 test('interrupted in the middle of swapping two names: both clips come out whole, each under its planned name', async () => {

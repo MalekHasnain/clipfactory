@@ -52,7 +52,7 @@ export async function finishInterrupted(jobDir) {
   if (!existsSync(planFileOf(jobDir))) { await rm(clipsStaging, { recursive: true, force: true }); return false; } // nothing had been moved yet
   const plan = JSON.parse(await readFile(planFileOf(jobDir), 'utf8'));
   const meta = JSON.parse(await readFile(metaFileOf(jobDir), 'utf8'));
-  await complete(jobDir, meta, plan.clips, plan.moves, plan.extras, plan.logLine);
+  await complete(jobDir, meta, plan.clips, plan.moves, plan.extras, plan.logLine, plan.oldFiles);
   return true;
 }
 
@@ -110,7 +110,9 @@ export async function applyTitles(jobDir, meta, clips, { logLine }) {
 
 // The second half, shared with finishInterrupted: files, record, text packs, combined files, log.
 // Every step here can be repeated safely.
-async function complete(jobDir, meta, clips, moves, extras, logText) {
+// `oldFiles` = the clips' file paths before the change (the plan remembers them, so the old text
+// packs are found even when this runs again after the record was already rewritten).
+async function complete(jobDir, meta, clips, moves, extras, logText, oldFiles = meta.clips.map((c) => String(c.file))) {
   const clipsDir = path.join(jobDir, 'clips');
   const packDir = path.join(jobDir, 'upload pack');
   const plural = (n) => (n === 1 ? '' : 's');
@@ -119,7 +121,7 @@ async function complete(jobDir, meta, clips, moves, extras, logText) {
   if (moves.length) {
     const staging = stagingOf(clipsDir);
     await mkdir(staging, { recursive: true });
-    await writeJson(planFileOf(jobDir), { moves, extras, clips, logLine: logText });
+    await writeJson(planFileOf(jobDir), { moves, extras, clips, oldFiles, logLine: logText });
     await place(clipsDir, moves);
     for (const folder of extras) if (existsSync(path.join(jobDir, folder))) await place(path.join(jobDir, folder), moves); // the same clips in another format
     await writeJson(metaFileOf(jobDir), { ...meta, clips }); // files and record are in step from here on
@@ -130,7 +132,7 @@ async function complete(jobDir, meta, clips, moves, extras, logText) {
   //    another clip's old pack.
   const packs = [];
   for (let i = 0; i < clips.length; i++) {
-    const oldPack = path.join(packDir, path.basename(String(meta.clips[i].file)).replace(/\.mp4$/i, '') + '.txt');
+    const oldPack = path.join(packDir, path.basename(String(oldFiles[i])).replace(/\.mp4$/i, '') + '.txt');
     const newPack = path.join(packDir, path.basename(String(clips[i].file)).replace(/\.mp4$/i, '') + '.txt');
     const text = packText(clips[i], clips[i], meta.title);
     const oldText = existsSync(oldPack) ? await readFile(oldPack, 'utf8') : null;
