@@ -59,6 +59,46 @@ test('description and tags: the main keyword is always first among the tags', ()
   assert.deepEqual(f.hashtags, ['#GTA6Endings', '#TrueEnding', '#ViceCity']);
 });
 
+test('one unreadable answer from the AI is asked again — it never decides the titles', async () => {
+  const clips = Array.from({ length: 8 }, (_, i) => clip(i));
+  let calls = 0;
+  const logs = [];
+  const items = await writeTitles({ videoTitle: VIDEO, keywords: KW, clips, llm: async (user) => {
+    calls++;
+    if (calls === 1) throw new Error('The AI returned unreadable output.');
+    const numbers = [...user.matchAll(/^(\d+)\. \[/gm)].map((m) => Number(m[1]));
+    return JSON.stringify({ clips: numbers.map((n) => ({ title: `GTA 6 Endings: Scene ${n} From The Endings`, alt_titles: ['GTA 6 Endings Other Angle'], description: `Scene ${n} shows the characters arguing about the plan.`, tags: ['gta 6'] })) });
+  }, log: (m) => logs.push(m) });
+  assert.equal(calls, 2); // the first answer was unreadable → asked once more
+  assert.deepEqual(items.map((t) => t.title), Array.from({ length: 8 }, (_, i) => `GTA 6 Endings - Scene ${i + 1} From The Endings`));
+  assert.ok(items.every((t) => !t.fallback && t.fileStem === t.title));
+  assert.match(logs.join('\n'), /did not answer for clips 1-8 of 8 \(The AI returned unreadable output\.\) — asking once more…/);
+  assert.doesNotMatch(logs.join('\n'), /using plain titles/);
+});
+
+test('no answer even after asking again → plain titles, and the log says so', async () => {
+  const clips = Array.from({ length: 8 }, (_, i) => clip(i));
+  let calls = 0;
+  const logs = [];
+  const items = await writeTitles({ videoTitle: VIDEO, keywords: KW, clips, llm: async () => { calls++; throw new Error('down'); }, log: (m) => logs.push(m) });
+  assert.equal(calls, 2);
+  assert.equal(items.length, 8);
+  assert.ok(items.every((t) => t.fallback && /^GTA 6 Endings - Clip /.test(t.title)));
+  assert.match(logs.join('\n'), /asking once more…[\s\S]*still did not answer[\s\S]*using plain titles/);
+});
+
+test('a plain title is built from the sentence that says the most — the picture when it says more than the speech', () => {
+  const fewWords = { start: 4271, end: 4300, text: 'Put the Law, Chase, Did.', visual: 'A man in a black tank top aims a pistol at a blue car parked outside a diner at night.' };
+  const f = fixItem(undefined, fewWords, KW, VIDEO, new Set());
+  assert.equal(f.fallback, true);
+  assert.match(f.title, /^GTA 6 Endings - A Man in a Black Tank Top/);
+  assert.doesNotMatch(f.title, /Put the Law/);
+  assert.ok(f.title.length <= TITLE_RULES.max);
+  // when the speech says more, the speech is used
+  const talk = { start: 10, end: 40, text: 'Once we get this pardon everything changes for us and nobody can touch us again.', visual: 'Two people in a car.' };
+  assert.match(fixItem(undefined, talk, KW, VIDEO, new Set()).title, /^GTA 6 Endings - Once We Get This Pardon Everything Changes/);
+});
+
 test('titles are written for every clip in order — also when the AI repeats itself or is down', async () => {
   const clips = Array.from({ length: 20 }, (_, i) => clip(i));
   let calls = 0;

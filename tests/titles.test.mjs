@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TITLE_RULES, TAGS_MAX_CHARS, cleanTitle, clipTitleTo, titleCase, restoreKeywords, keywordTitle, ensureKeyword, titleContent,
-  shapeTitle, fallbackTitle, untitledTitle, fileStem, uniqueTitle, isUsed, cleanTags, hashtagsFor,
+  shapeTitle, fallbackTitle, bestSentence, untitledTitle, fileStem, uniqueTitle, isUsed, cleanTags, hashtagsFor,
 } from '../lib/titles.mjs';
 
 test('titles are cleaned: hashtags, emoji, stray quotes and spacing', () => {
@@ -54,6 +54,14 @@ test('what a title says about the clip (the part after the keyword)', () => {
   assert.equal(titleContent('GTA 6 Endings - True Couple Pardon Scene', 'GTA 6 endings'), 'True Couple Pardon Scene');
   assert.equal(titleContent('GTA 6 Endings', 'GTA 6 endings'), '');
   assert.equal(titleContent('Every Ending Ranked In GTA 6', 'GTA 6'), 'Every Ending Ranked In GTA 6');
+});
+
+test('the sentence that says the most is chosen among several texts', () => {
+  assert.equal(bestSentence(['Short one. This sentence clearly says a lot more than the other one here.']), 'This sentence clearly says a lot more than the other one here.');
+  assert.equal(bestSentence(['Put the Law, Chase, Did.', 'A man aims a pistol at a blue car parked outside a diner at night.']), 'A man aims a pistol at a blue car parked outside a diner at night.');
+  assert.equal(bestSentence(['just two words', 'ok']), 'just two words'); // the only piece with three or more words
+  assert.equal(bestSentence(['ok', 'fine']), 'ok fine'); // nothing with three or more words: all the words there are
+  assert.equal(bestSentence([null, '']), '');
 });
 
 test('a plain title is built from the clip text, in the same shape; no text → nothing', () => {
