@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  TITLE_RULES, TAGS_MAX_CHARS, cleanTitle, clipTitleTo, titleCase, restoreKeywords, keywordTitle, ensureKeyword, titleContent,
+  TITLE_RULES, TAGS_MAX_CHARS, PLAIN_MIN_WORDS, cleanTitle, clipTitleTo, titleCase, restoreKeywords, keywordTitle, ensureKeyword, titleContent,
   shapeTitle, fallbackTitle, bestSentence, untitledTitle, fileStem, uniqueTitle, isUsed, cleanTags, hashtagsFor,
 } from '../lib/titles.mjs';
 
@@ -33,6 +33,8 @@ test('hook titles get the keyword put in front only when it is missing', () => {
   assert.equal(ensureKeyword('Every Ending Ranked In GTA 6', 'GTA 6'), 'Every Ending Ranked In GTA 6');
   assert.equal(ensureKeyword('Jason Escapes', 'gta 6 endings'), 'GTA 6 Endings Jason Escapes');
   assert.equal(ensureKeyword('Jason Escapes', ''), 'Jason Escapes');
+  assert.equal(ensureKeyword('He Said It Again', 'AI'), 'AI He Said It Again'); // "again" does not contain the keyword "AI"
+  assert.equal(ensureKeyword('The AI Speaks', 'AI'), 'The AI Speaks');
 });
 
 test('every clip title has the shape "<keyword> - <what happens>"', () => {
@@ -64,11 +66,18 @@ test('the sentence that says the most is chosen among several texts', () => {
   assert.equal(bestSentence([null, '']), '');
 });
 
-test('a plain title is built from the clip text, in the same shape; no text → nothing', () => {
+test('a plain title is built from the clip text, in the same shape; too few words → nothing', () => {
   const t = fallbackTitle('I am proud of us Lou. We went through hell and back, and here we are on the other side together now.', { main: 'GTA 6' });
   assert.match(t, /^GTA 6 - /);
   assert.ok(t.length <= TITLE_RULES.max);
+  assert.doesNotMatch(t, / (and|or|the|a|an|in|on|at|to|of|for)$/i); // never a hanging small word at the end
   assert.equal(fallbackTitle('', { main: 'GTA 6' }), '');
+  // too few words say nothing about a clip
+  assert.equal(fallbackTitle('Hey. Yeah. Okay. Let us go.', { main: 'GTA 6' }), '');
+  assert.equal(fallbackTitle('Put the Law, Chase, Did. Open the door.', { main: 'GTA 6' }), '');
+  // the longest start that fits, without the hanging word the sentence itself ended with
+  assert.equal(fallbackTitle('A car speeds down the dusty road past the old corn sign at', { main: 'GTA 6' }), 'GTA 6 - A Car Speeds Down the Dusty Road Past the Old Corn');
+  assert.equal(PLAIN_MIN_WORDS, 6);
 });
 
 test('a clip with no speech and no picture gets an honest numbered placeholder', () => {

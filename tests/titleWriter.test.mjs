@@ -87,16 +87,93 @@ test('no answer even after asking again → plain titles, and the log says so', 
   assert.match(logs.join('\n'), /asking once more…[\s\S]*still did not answer[\s\S]*using plain titles/);
 });
 
-test('a plain title is built from the sentence that says the most — the picture when it says more than the speech', () => {
+test('a plain title is built from the sentence that says the most — the picture when the speech says too little', () => {
   const fewWords = { start: 4271, end: 4300, text: 'Put the Law, Chase, Did.', visual: 'A man in a black tank top aims a pistol at a blue car parked outside a diner at night.' };
   const f = fixItem(undefined, fewWords, KW, VIDEO, new Set());
   assert.equal(f.fallback, true);
   assert.match(f.title, /^GTA 6 Endings - A Man in a Black Tank Top/);
   assert.doesNotMatch(f.title, /Put the Law/);
   assert.ok(f.title.length <= TITLE_RULES.max);
-  // when the speech says more, the speech is used
-  const talk = { start: 10, end: 40, text: 'Once we get this pardon everything changes for us and nobody can touch us again.', visual: 'Two people in a car.' };
+  // when the speech says enough, the speech is used — even when the picture says more
+  const talk = { start: 10, end: 40, text: 'Once we get this pardon everything changes for us and nobody can touch us again.', visual: 'Two people in a car at night with the headlights on and a long empty road ahead of them.' };
   assert.match(fixItem(undefined, talk, KW, VIDEO, new Set()).title, /^GTA 6 Endings - Once We Get This Pardon Everything Changes/);
+});
+
+test('the title is exactly the file name: ? " : . are never left out of the file name alone', () => {
+  for (const [raw, want] of [
+    ['GTA 6 Endings: Did He Really Do That?', 'GTA 6 Endings - Did He Really Do That'],
+    ['GTA 6 Endings: The "True" Ending Revealed', 'GTA 6 Endings - The True Ending Revealed'],
+    ['GTA 6 Endings: Jason Says Lucia Wins.', 'GTA 6 Endings - Jason Says Lucia Wins'],
+  ]) {
+    const f = fixItem({ title: raw }, clip(0), KW, VIDEO, new Set());
+    assert.equal(f.title, want, raw);
+    assert.equal(f.fileStem, f.title, raw);
+    assert.equal(f.fallback, false, raw);
+  }
+});
+
+test('short speech and no picture → a numbered placeholder, counted on across all clips; hook titles may keep a "?"', async () => {
+  const clips = [
+    clip(0, { text: 'Hey. Yeah. Okay. Let us go.', visual: null }),
+    clip(1, { text: '', visual: null }),
+    clip(2, { text: 'Put the law, chase, did. Open it.', visual: null }),
+    clip(3), // enough speech for a plain title
+  ];
+  const logs = [];
+  const items = await writeTitles({ videoTitle: VIDEO, keywords: KW, clips, llm: async () => { throw new Error('down'); }, log: (m) => logs.push(m) });
+  assert.deepEqual(items.map((t) => [t.title, t.untitled, t.fallback]), [
+    ['GTA 6 Endings - Moment 1', true, false],
+    ['GTA 6 Endings - Moment 2', true, false],
+    ['GTA 6 Endings - Moment 3', true, false],
+    ['GTA 6 Endings - Clip 3 Jason and Lucia Argue About the Plan', false, true],
+  ]);
+  assert.ok(items.every((t) => t.fileStem === t.title));
+  assert.match(logs.join('\n'), /NOTE: the AI wrote no usable title for 4 of 4 clips: 1 got a title built from the clip's own words — check it; 3 got "Moment n" and need a title of your own\./);
+  // hook titles are not file names: ? and : may stay there
+  const q = fixItem({ title: 'GTA 6 Endings: Jason Meets His Father', alt_titles: ['GTA 6 Endings: Who Betrays Lucia?', 'GTA 6 Endings: Why Run Now?'] }, clip(0), KW, VIDEO, new Set());
+  assert.deepEqual(q.altTitles, ['GTA 6 Endings: Who Betrays Lucia?', 'GTA 6 Endings: Why Run Now?']);
+  // the pack says plainly which title was not written by the AI
+  assert.match(packText(items[3], clips[3], VIDEO), /NOTE: the AI wrote no usable title for this clip — this is the clip's own words\. Check it before uploading\./);
+  assert.doesNotMatch(packText(items[0], clips[0], VIDEO), /NOTE: the AI wrote no usable title/);
+});
+
+test('a mostly unusable first answer, then no second answer: the usable titles are kept and the log says exactly that', async () => {
+  const clips = Array.from({ length: 4 }, (_, i) => clip(i));
+  let calls = 0;
+  const logs = [];
+  const items = await writeTitles({ videoTitle: VIDEO, keywords: KW, clips, llm: async (user) => {
+    calls++;
+    if (calls === 2) throw new Error('down');
+    const numbers = [...user.matchAll(/^(\d+)\. \[/gm)].map((m) => Number(m[1]));
+    // first answer: one good title, the rest far too short to say anything
+    return JSON.stringify({ clips: numbers.map((n) => ({ title: n === 1 ? 'GTA 6 Endings: Single Parent Promise At The End' : 'GTA 6 Endings: Scene', alt_titles: ['GTA 6 Endings Other Angle'], description: `Scene ${n} shows the characters arguing about the plan.`, tags: ['gta 6'] })) });
+  }, log: (m) => logs.push(m) });
+  assert.equal(calls, 2);
+  assert.equal(items[0].title, 'GTA 6 Endings - Single Parent Promise At The End');
+  assert.equal(items[0].fallback, false);
+  assert.ok(items.slice(1).every((t) => t.fallback && !t.untitled));
+  const text = logs.join('\n');
+  assert.match(text, /Most titles for clips 1-4 of 4 broke the rules — asking once more…/);
+  assert.match(text, /The title writer did not answer the second time for clips 1-4 of 4 \(down\) — keeping the usable titles from its first answer\./);
+  assert.doesNotMatch(text, /using plain titles/);
+  assert.match(text, /NOTE: the AI wrote no usable title for 3 of 4 clips: 3 got titles built from the clips' own words — check these\./);
+});
+
+test('a worse second answer is not used: the better first one is kept, and the log says so', async () => {
+  const clips = Array.from({ length: 8 }, (_, i) => clip(i));
+  let calls = 0;
+  const logs = [];
+  const items = await writeTitles({ videoTitle: VIDEO, keywords: KW, clips, llm: async (user) => {
+    calls++;
+    const numbers = [...user.matchAll(/^(\d+)\. \[/gm)].map((m) => Number(m[1]));
+    const good = (n) => ({ title: `GTA 6 Endings: Scene ${n} From The Endings`, alt_titles: ['GTA 6 Endings Other Angle'], description: `Scene ${n} shows the characters arguing about the plan.`, tags: ['gta 6'] });
+    // first answer: 3 good, 5 too short; second answer: all too short
+    return JSON.stringify({ clips: numbers.map((n) => (calls === 1 && n <= 3 ? good(n) : { title: 'GTA 6 Endings: Scene' })) });
+  }, log: (m) => logs.push(m) });
+  assert.equal(calls, 2);
+  assert.deepEqual(items.slice(0, 3).map((t) => t.fallback), [false, false, false]);
+  assert.ok(items.slice(3).every((t) => t.fallback));
+  assert.match(logs.join('\n'), /The second answer for clips 1-8 of 8 was worse than the first — keeping the first\./);
 });
 
 test('titles are written for every clip in order — also when the AI repeats itself or is down', async () => {
