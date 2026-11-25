@@ -22,7 +22,7 @@ kind; own code + free tools.
 | Transcript cache | `.cache/<sha1 of key>.json` — key = `yt:<videoId>` or `file:<path>|<size>|<mtime>` |
 | Temp files | `work/<job id>/` — removed when a job finishes |
 | Jobs from before 2026-11-25 | `exports/<old id>-<slug>/` (old layout, kept as archive) |
-| Tests | `tests/` — `node --test tests/` → 175 tests: 172 always, 3 only with `CLIPFACTORY_E2E=1` |
+| Tests | `tests/` — `node --test tests/` → 185 tests: 182 always, 3 only with `CLIPFACTORY_E2E=1` |
 
 ### Job folder layout
 ```
@@ -37,7 +37,7 @@ kind; own code + free tools.
     job info/replaced clips/<n>/ only when clips were re-cut into another format (old ones archived)
     job info/old titles/<n>/     only when titles were changed with a script (old text packs kept)
     job info/proposed titles.json  only after a dry run of scripts/retitle-job.mjs (what --apply will apply)
-    clips - blurred background/  only when a second format was made with scripts/recut-job-clips.mjs
+    clips - blurred background/  the same clips in the second vertical style (jobs 001–006 have it; made with scripts/recut-job-clips.mjs)
   failed jobs log.txt                     appended when a job fails
 ```
 
@@ -61,6 +61,9 @@ kind; own code + free tools.
 | `lib/packs.mjs` | The text pack per clip and the CSV. |
 | `lib/llm.mjs` | Z.AI first, Groq fallback; patient retries; picture descriptions. Addresses and wait times can be redirected for tests (`CLIPFACTORY_ZAI_BASE`, `_GROQ_BASE`, `_AI_WAIT_MS`). |
 | `lib/vision.mjs` | Looks at frames of quiet clips. |
+| `lib/subtitleLines.mjs` | Pure: what the text reader saw in each picture → the dialogue lines of a clip (place, time, changes together). |
+| `lib/subtitles.mjs` | Builds and runs the text reader, takes two pictures a second from each clip, returns the subtitle lines. |
+| `tools/ocr-text.swift` → `bin/ocr-text` | Reads the text of pictures with the Mac's Vision framework. Built once by the app with `swiftc`; `bin/` is not in git. |
 | `lib/clips.mjs` | Pure clip rules: sentence-edge cuts, min/max length, overlaps, shortfall text, quiet minutes. |
 | `lib/storage.mjs` | Job folders: numbering, safe names, listing, finding a saved video that is good enough. |
 | `lib/tools.mjs` | Running outside programs, time helpers, clean shutdown. |
@@ -70,6 +73,7 @@ kind; own code + free tools.
 | `scripts/retitle-job.mjs` | Asks the AI again for the titles of some or all clips of an existing job (`--only 3,9`, `--facts "<checked facts>"`, `--dry-run` saves a proposal, `--apply` applies exactly it). |
 | `scripts/job-titles.mjs` | Shared by the two title scripts: reads the job, applies new titles safely (checks first; the plan with old and new names goes to disk first; two repeatable steps; old text packs put away before new ones are written; an interrupted run is finished by the next start). Not a program. |
 | `scripts/recut-job-clips.mjs` | Re-cuts an existing job's clips into another clip format (old clips archived). |
+| `scripts/read-subtitles-job.mjs` | Reads the on-screen subtitles of an existing job's clips and keeps them with the clips (record and text packs). |
 
 ## API (all JSON)
 - `GET /api/state` → `{ hasKey, hasZai, hasGroq, whisper, dataDir, job }`
@@ -77,7 +81,7 @@ kind; own code + free tools.
 - `GET /api/localfiles` → newest videos in ~/Movies, ~/Movies/OBS, ~/Videos, ~/Downloads, ~/Desktop
 - `POST /api/job` — YouTube: `{ url, clipsWanted, minLen, maxLen, quality?, layout?, keepVideo?, vision?, language?, useCookies? }`;
   local file: `{ localPath, topic?, …same settings }`. One job at a time (that guard comes before every other check).
-  `layout` = `fill` (default) | `blur` | `landscape`; `quality` = 720 (default) | 1080 | 1440 | 2160 | 480 (only YouTube videos are downloaded — a local file is used as it is).
+  `layout` = `blur` (default) | `fill` | `landscape`; `quality` = 720 (default) | 1080 | 1440 | 2160 | 480 (only YouTube videos are downloaded — a local file is used as it is).
 - `POST /api/key` `{ key }` — a Groq key (`gsk_…`) or a Z.AI key; the other key is kept.
 - `POST /api/open` `{}` or `{ number }` — opens the jobs folder or one job folder; nothing else can be opened.
 
@@ -121,22 +125,34 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
    Capitals are judged from the text: in a normal-case title a word in capitals is there on purpose
    (`POV`, `VI`, `BMW`, `NPCs` keep it); in a shouted title (most words in capitals) the other
    capitals are calmed (`ALL 15 ENDINGS` → `all 15 endings`).
-7. **Titles** — up to 8 clips per AI call, using only each clip's transcript excerpt and — for
-   clips with fewer than 30 spoken words — a picture description (needs a Z.AI key and a saved or
-   local video; two frames when fewer than 8 words). Rules checked in code: an AI-written title is
+7. **On-screen subtitles, then titles** — before the titles the app reads the text written in the
+   picture of every clip (many game videos carry their own subtitles). Two pictures a second from
+   the lower 45 % of the clip, read by `bin/ocr-text` (built once from `tools/ocr-text.swift`; a
+   Mac and the Swift compiler are needed, otherwise the step is skipped with a log line).
+   `lib/subtitleLines.mjs` keeps only the dialogue: text at the bottom centre, real words, no
+   sign in capitals, no channel banner, nothing that stands still, nothing that changes on its
+   own (the game's task texts, a watermark). The lines with their times are the exact words for
+   the title writer (trusted over the heard text), and are kept in the record (`subtitles`) and
+   the text pack. A video that shows no subtitles in its first three clips is not read further.
+   No cost (local); about 2–7 s per clip; the first reading after a restart can take a minute.
+   Then the titles: up to 8 clips per AI call, using each clip's on-screen subtitles, its
+   transcript excerpt and — for clips with fewer than 30 spoken words — a picture description
+   (needs a Z.AI key and a saved or local video; two frames when fewer than 8 words). Rules
+   checked in code: an AI-written title is
    20–60 characters; the shape `<main keyword> - <what happens>`; **the title is exactly the file
    name** (so a title never holds `? " : / \ * < > |` or a final full stop — hook titles may); up
    to 4 hook titles (5 are asked; each contains the keyword, not necessarily first; unique across
    the job); the main keyword is always first among the tags; titles and file names are unique.
    No answer, or a mostly unusable answer → the same clips are asked once more. What is still
-   unusable gets a **plain title** built from the clip's own words (what is said when that has at
-   least 6 words and never ends in a hanging small word such as "and"; else what the picture
-   shows). A clip with neither gets `<keyword> - Moment <n>` and a "NO AUTOMATIC TITLE" note in
+   unusable gets a **plain title** built from the clip's own words — the on-screen subtitles, else
+   what was said, else what the picture shows — when that has at least 6 words and never ends in a
+   hanging small word such as "and". A clip with neither gets `<keyword> - Moment <n>` and a "NO AUTOMATIC TITLE" note in
    its pack; a plain title gets a "the AI wrote no usable title" note. The record keeps `fallback`
    and `untitled` for every clip, and the log ends with a NOTE that counts them.
 8. **Clips** — re-encoded with libx264 veryfast CRF 20, AAC 128k, source frame rate kept.
-   Default format `fill`: the middle of the picture zoomed to 1080×1920 (the whole phone screen).
-   `blur`: the whole picture sharp in the middle over a blurred copy of itself, 1080×1920.
+   Default format `blur` (the owner's choice of 2026-11-25): the whole picture sharp in the
+   middle over a blurred copy of itself, 1080×1920. `fill`: the middle of the picture zoomed to
+   1080×1920 (the whole phone screen).
    `landscape`: the original picture, at most `quality` lines tall (a portrait video: by its width).
    A zoomed clip from a 720p/1080p video has to be enlarged, so it looks soft — the log says so,
    and whether a sharper copy of this video exists at all.
@@ -167,11 +183,19 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
   words, all in its first 3½ minutes → 5 clips. Quiet clips get their title from the picture.
   For 40 clips from such a video the app would need to judge action on screen — not built.
 - **Zoomed vertical clips look soft from 720p/1080p video** (the picture is enlarged). The blurred
-  background style stays sharp at any quality. Owner's choice: 720p downloads are fine.
-- **The AI's hearing of game dialogue is not word-perfect.** Job 002 clip 9: the on-screen
-  subtitle "Look what the law chased in…" was heard as "Put the law, Chase, did". Reading the
-  game's on-screen subtitles automatically is not built. A person's checked facts can be given to
-  the title writer and are kept with the clip:
+  background style stays sharp at any quality. Owner's choices (2026-11-25): 720p downloads are
+  fine, and blurred background is the default format.
+- **On-screen subtitles are read, not heard.** The speech-to-text mishears game dialogue (job 002
+  clip 9: the subtitle "Look what the law chased in…" was heard as "Put the law, Chase, did").
+  Since 2026-11-25 the app reads the subtitles from the picture (step 7). Measured on the owner's
+  jobs: 58 of 63 clips carry dialogue subtitles (all but job 004, which has none — only a channel
+  banner). Comparing titles with the exact lines found 4 unsupported titles in 63 (repaired).
+  Noise that can remain: a word the reader misreads ("Cellerica"), a task text that changes as
+  often as the dialogue, one line shown twice with a letter's difference.
+- **A person's checked facts** (something the reader cannot see) can be given to the title writer
+  and are kept with the clip:
+- **Moment finding still uses the heard transcript.** Only the titles use the on-screen
+  subtitles; choosing moments from them would mean reading every second of the video (not built).
   `node scripts/retitle-job.mjs "<job folder>" --only 9 --facts "<what is really said and seen>"`
 - Groq free tier (only used when Whisper is not installed): ~7 200 audio-seconds per hour and
   8 000 tokens per minute — waited out, so long videos are slow there.
@@ -208,6 +232,16 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
   repeated, and the next start of either title script finishes the interrupted change.
 - **A dry run did not show what a real run would do** (the AI was asked twice): the dry run now
   saves its proposal and `--apply` applies exactly that.
+- **Subtitles from the picture — five rounds on the owner's real videos.** (1) A channel banner
+  at the bottom centre ("ENJOYING THE VIDEO? — SUBSCRIBE") passed as subtitles → promo pattern,
+  fragments, lines that stay longer than 8 s. (2) Signs in capitals and the game's task texts ("Get
+  in the car") sit at the bottom centre too → capitals dropped, text below the dialogue dropped.
+  (3) A watermark read in every picture ("BEN-GUN", job 001) became the "baseline" and hid the
+  real dialogue under it → only a real dialogue line may decide where subtitles sit; a place
+  whose short text changes on its own is noise. (4) "Nothing shown before and after" counted as
+  a change → second subtitle lines were lost; caught by a test. (5) The JavaScript bridge to the
+  Vision framework (`osascript`) failed on repeated calls → a 44-line Swift helper built once
+  with `swiftc`; this Mac's ffmpeg has no `drawtext`, so the tests draw their subtitles with CoreText.
 - **Invented transcript text.** Whisper repeats made-up sentences on music/silence (934 of 1 594
   lines in one GTA video) and drifts into German on low-quality audio. Fixes: best audio track
   (not the smallest), Silero speech detection, filters in `cleanSegments` (a line 6+ times in a
@@ -254,22 +288,30 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
 - Ask the AI again for the title of a bad clip — dry run first, then apply exactly what was shown:
   `node scripts/retitle-job.mjs "<job folder>" --only 3 --dry-run` → read the proposal → `node scripts/retitle-job.mjs "<job folder>" --apply`
   (all clips: no `--only`; add `--facts "<checked facts>"` for one clip when the transcript misheard what is on screen)
+- Read the on-screen subtitles of an existing job's clips and keep them with the clips (prints
+  every title next to its exact lines):
+  `node scripts/read-subtitles-job.mjs "<job folder>"`
 - The in-app browser's screenshot times out on this app; headless Chrome works, but crops pictures
   below ~500 px width — measure overflow with `setViewportSize` + `evaluate` instead.
 
 ## Not done / open
 - **Windows build** (`~/Desktop/ClipFactory-Windows.zip`) still contains the OLD engine of
   2026-11-19 (no job folders, no keyword titles, 10-clip cap, wide clips). Not rebuilt.
-- Not built: live-stream recording mode, burned-in captions, reading the game's on-screen
-  subtitles automatically, choosing moments by what happens on screen.
-- Off-Mac copy of this repo: none (local git only; branch `work/v1.3-engine`, no remote).
+- Not built: live-stream recording mode, burned-in captions, choosing moments by what happens on
+  screen, moment finding from on-screen subtitles. On-screen subtitles are read on a Mac only (the
+  helper needs the Swift compiler); the Windows build has no text reader.
+- Off-Mac copy: private GitHub repository `MalekHasnain/clipfactory` (created with the owner's
+  approval on 2026-11-25; branch `work/v1.3-engine`; code, tests and docs only — no keys, no
+  videos, no models). Pushing is publishing: ask first.
 - `work/20261119161606` still holds a 3.4 GB partial download of an old test (the app removes
   such leftovers 14 days after they were made; ask before removing it by hand).
 - yt-dlp prints "n challenge solving failed: Some formats may be missing" — downloads work but
   may be slower; its solver piece is an install (owner's approval needed).
-- Job 001 also has `clips - blurred background/` (second vertical style, made with the re-cut script).
-- Jobs 002–006 were made with the default "zoomed to fill" style from 720p copies (soft edges by
-  design). The blurred-background style can be added later with the re-cut script (no new download).
+- Jobs 001–006: `clips/` holds the zoomed style (the default of that morning), `clips - blurred
+  background/` the same clips in the style that is the default since 2026-11-25 (made with the
+  re-cut script, no new download).
+- `job info/old titles/<n>/` in jobs 001–006 holds up to six numbered folders of earlier text
+  packs (every title repair and every re-reading of the subtitles kept the packs it replaced).
 - Phone-shot (vertical) YOUTUBE videos: the download rule caps by height, so a vertical video
   gets a smaller copy than ideal and may be downloaded again for every job (inference from the
   code, not tried live — no vertical test video was found).
@@ -290,7 +332,7 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
   for an older ffprobe (the Windows bundle may need it).
 
 ## Change rules
-- Keep files small and single-purpose (largest today: `lib/titles.mjs`, 224 lines of pure rules); zero npm dependencies.
+- Keep files small and single-purpose (largest today: `lib/titles.mjs`, 224 lines; the subtitle reader is split in two files); zero npm dependencies.
 - One logical change per commit, by file path — two commits of 2026-11-25 bundled several changes; do not copy that.
 - After any change: `node --test tests/` must stay green (read its exit code before committing);
   restart the server; run the smoke test or a practice job on the private server; show the output.
@@ -310,3 +352,5 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
   titles (with checked facts), always-on whole-job test.
 - 2026-11-25 v2.2 (third review) — title scripts that survive an interruption, text packs in the
   right order, dry run with `--apply`, damaged saved copy ignored, cut-failure test.
+- 2026-11-25 v2.3 — on-screen subtitles read from the picture (free, local) and used as the exact
+  words for titles; blurred background is the default format; private GitHub backup.
