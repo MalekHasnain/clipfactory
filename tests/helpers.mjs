@@ -1,5 +1,32 @@
 // Shared helpers for the automatic tests.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+
+// Run a program and collect its output (for tests that need ffmpeg directly).
+export function exec(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args);
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} failed: ${err.slice(-200)}`))));
+  });
+}
+
+// A small real video made with ffmpeg: a moving colour pattern with a beep (or silent).
+export async function makeTestVideo(file, { seconds = 6, width = 640, height = 360, sound = 'sine', video = 'testsrc2' } = {}) {
+  await mkdir(path.dirname(file), { recursive: true });
+  await exec('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', `${video}=size=${width}x${height}:rate=30`,
+    ...(sound ? ['-f', 'lavfi', '-i', `${sound}=frequency=440:sample_rate=48000`] : []),
+    '-t', String(seconds), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast',
+    ...(sound ? ['-c:a', 'aac', '-shortest'] : []), file]);
+  return file;
+}
 
 // A fake transcript: one sentence every `step` seconds, full of words, for `seconds` seconds.
 export function makeSegments(seconds, step = 5) {
