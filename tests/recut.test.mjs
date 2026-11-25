@@ -105,3 +105,18 @@ test('nothing to cut from, wrong format or wrong folder → clear message, nothi
   const given = await readJson(path.join(noVideo, 'job info', 'job.json'));
   assert.equal(given.download.file, path.relative(noVideo, source)); // the job now remembers which video to reuse
 });
+
+test('a folder name that would overwrite something is refused before anything is touched', async () => {
+  const before = (await readdir(jobDir)).sort();
+  const blurred = (await probeFile(path.join(jobDir, 'clips - blurred background', 'GTA 6 - One.mp4'))).height;
+  for (const into of ['clips', ' Clips ', 'CLIPS', 'job info', 'job info/replaced clips/1', '../001 - Test video/clips', 'uploads\\x', '..', '.recut-in-progress', 'upload pack', 'downloads', 'transcripts']) {
+    assert.throws(() => run(jobDir, '--layout', 'blur', '--into', into), /--into must be a plain new sub-folder name.*Nothing was changed\./, JSON.stringify(into));
+  }
+  // the folder that already holds another version of these clips is not reused for a third one
+  assert.throws(() => run(jobDir, '--layout', 'landscape', '--into', 'Clips - Blurred Background'), /already holds the "blur" version of these clips.*Nothing was changed\./);
+  assert.deepEqual((await readdir(jobDir)).sort(), before); // no folder was made, nothing moved
+  assert.equal((await probeFile(path.join(jobDir, 'clips - blurred background', 'GTA 6 - One.mp4'))).height, blurred); // the blurred clips are still the blurred clips
+  assert.deepEqual(await names('clips'), ['GTA 6 - One.mp4', 'GTA 6 - Two.mp4']); // and the real clips are untouched
+  // re-cutting into the same folder with the same format is fine (it replaces that format's own earlier files)
+  assert.match(run(jobDir, '--layout', 'blur', '--into', 'clips - blurred background'), /Done: 2 clips, all 1080×1920\./);
+});
