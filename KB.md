@@ -22,7 +22,7 @@ kind; own code + free tools.
 | Transcript cache | `.cache/<sha1 of key>.json` — key = `yt:<videoId>` or `file:<path>|<size>|<mtime>` |
 | Temp files | `work/<job id>/` — removed when a job finishes |
 | Jobs from before 2026-11-25 | `exports/<old id>-<slug>/` (old layout, kept as archive) |
-| Tests | `tests/` — `node --test tests/` → 169 tests: 166 always, 3 only with `CLIPFACTORY_E2E=1` |
+| Tests | `tests/` — `node --test tests/` → 174 tests: 171 always, 3 only with `CLIPFACTORY_E2E=1` |
 
 ### Job folder layout
 ```
@@ -36,6 +36,7 @@ kind; own code + free tools.
     job info/first run clips/    only when clips of an older run were kept (with a README.txt)
     job info/replaced clips/<n>/ only when clips were re-cut into another format (old ones archived)
     job info/old titles/<n>/     only when titles were changed with a script (old text packs kept)
+    job info/proposed titles.json  only after a dry run of scripts/retitle-job.mjs (what --apply will apply)
     clips - blurred background/  only when a second format was made with scripts/recut-job-clips.mjs
   failed jobs log.txt                     appended when a job fails
 ```
@@ -54,6 +55,7 @@ kind; own code + free tools.
 | `lib/transcriptStore.mjs` | Saved transcripts (a video is never transcribed twice). |
 | `lib/moments.mjs` | AI moment-finding; honours the asked clip count. |
 | `lib/titles.mjs` | Pure title rules: one title shape, length, keyword first, file name, unique names, tags, hashtags, shouting vs acronyms. |
+| `lib/acronyms.mjs` | The list of words that keep their capitals (acronyms, brands, Roman numerals). |
 | `lib/keywords.mjs` | Main keyword + focus keywords of a video (AI, with plain fallbacks). |
 | `lib/titleWriter.mjs` | Asks the AI for titles/hook titles/descriptions/tags and checks every answer against the rules; asks once more when an answer is unusable. |
 | `lib/packs.mjs` | The text pack per clip and the CSV. |
@@ -65,8 +67,8 @@ kind; own code + free tools.
 | `public/index.html` | The whole screen (plain HTML/JS, polls `/api/state` every 1.5 s). |
 | `scripts/keep-old-clips.mjs` | Moves the clips of an old-layout job into the new job folder. |
 | `scripts/refit-job-titles.mjs` | Brings an existing job's titles/file names in line with the current title rules (no AI). |
-| `scripts/retitle-job.mjs` | Asks the AI again for the titles of some or all clips of an existing job (`--only 3,9`, `--dry-run`, `--facts "<checked facts>"`). |
-| `scripts/job-titles.mjs` | Shared by the two title scripts: reads the job, applies new titles safely. Not a program. |
+| `scripts/retitle-job.mjs` | Asks the AI again for the titles of some or all clips of an existing job (`--only 3,9`, `--facts "<checked facts>"`, `--dry-run` saves a proposal, `--apply` applies exactly it). |
+| `scripts/job-titles.mjs` | Shared by the two title scripts: reads the job, applies new titles safely (checks first, plan on disk, two repeatable steps, old text packs kept). Not a program. |
 | `scripts/recut-job-clips.mjs` | Re-cuts an existing job's clips into another clip format (old clips archived). |
 
 ## API (all JSON)
@@ -93,7 +95,8 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
    that AV1/VP9). An earlier job's copy of the same video id is reused (hard-linked, no second
    download) **only when it is at least as tall as the best copy YouTube has up to the chosen
    quality**: a 720p copy is not reused for a 1080p request; when the video itself exists only in
-   720p, the 720p copy is the best there is and nothing is downloaded again. The job record is
+   720p, the 720p copy is the best there is and nothing is downloaded again. A saved copy that
+   cannot be read any more is named in the log and ignored. The job record is
    saved again as soon as the download is in place. With `keepVideo: false` only the audio is
    downloaded and each clip is downloaded as a piece (then there is also no picture look-up; the log says so).
 4. **Transcript** — reused when a saved transcript exists that was made with the same asked
@@ -195,6 +198,14 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
 - **Half-changed jobs.** The title script renamed clip 1 and then stopped at a missing clip 2.
   Now every check runs before the first rename, renames go in two steps (names that swap cannot
   overwrite each other), and old text packs are kept in `job info/old titles/<n>/`.
+- **A new text pack overwrote another clip's old pack** (third review): packs were written one
+  clip at a time, and a renamed clip can take a later clip's old pack name. Now every old pack
+  is put away first, then the new ones are written.
+- **An interrupted rename could not be finished** (third review): staged files already carried
+  their new names. Now the plan is written to disk before anything moves, each step can be
+  repeated, and the next start of either title script finishes the interrupted change.
+- **A dry run did not show what a real run would do** (the AI was asked twice): the dry run now
+  saves its proposal and `--apply` applies exactly that.
 - **Invented transcript text.** Whisper repeats made-up sentences on music/silence (934 of 1 594
   lines in one GTA video) and drifts into German on low-quality audio. Fixes: best audio track
   (not the smallest), Silero speech detection, filters in `cleanSegments` (a line 6+ times in a
@@ -216,9 +227,12 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
 - **`parseArgs` options need `{ type: 'string' }`**, not `'string'` — the re-cut script failed until tested on a throwaway job.
 - **YouTube videos with several sound tracks** name them `140-1`, `140-0`: `-f 401+140` silently falls back to audio-only.
 - **A test once ran against the real jobs folder** because an app file was imported before the
-  paths were redirected. Rule for tests: no app import on top — set `CLIPFACTORY_*` env vars first
+  paths were redirected. Rule for tests: any test that calls something which uses the app's
+  default folders (jobs, work, cache, key file) must set the `CLIPFACTORY_*` env vars first
   (`_DATA_DIR`, `_WORK_DIR`, `_CACHE_DIR`, `_ENV_FILE`), then `await import(...)`, and assert the
-  private paths before calling anything.
+  private paths before calling anything. Test files that only import pure functions or always
+  pass explicit private paths (recut, keepOldClips, refitTitles, retitle, server) may import on
+  top — they never touch the default folders; keep it that way.
 - **A test deadlocked** when it started a script with `execFileSync` while its own stand-in AI
   server lived in the same process (a blocked process cannot answer). Start such runs with async `execFile`.
 - `ffmpeg -vf scale=-2:min(1080\,ih)` fails (commas split filter chains) — probe the height instead.
@@ -235,9 +249,9 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
   `CLIPFACTORY_PORT=4799 CLIPFACTORY_DATA_DIR=/tmp/cf-jobs CLIPFACTORY_WORK_DIR=/tmp/cf-work CLIPFACTORY_CACHE_DIR=/tmp/cf-cache node server.mjs`
 - Re-cut an old job's wide clips into vertical Shorts (old clips are archived):
   `node scripts/recut-job-clips.mjs "<job folder>" --layout fill` (or `blur`, with `--into "<sub-folder>"` for a second set)
-- Ask the AI again for the title of a bad clip — dry run first, then for real:
-  `node scripts/retitle-job.mjs "<job folder>" --only 3 --dry-run` (all clips: no `--only`;
-  add `--facts "<checked facts>"` for one clip when the transcript misheard what is on screen)
+- Ask the AI again for the title of a bad clip — dry run first, then apply exactly what was shown:
+  `node scripts/retitle-job.mjs "<job folder>" --only 3 --dry-run` → read the proposal → `node scripts/retitle-job.mjs "<job folder>" --apply`
+  (all clips: no `--only`; add `--facts "<checked facts>"` for one clip when the transcript misheard what is on screen)
 - The in-app browser's screenshot times out on this app; headless Chrome works, but crops pictures
   below ~500 px width — measure overflow with `setViewportSize` + `evaluate` instead.
 
@@ -254,10 +268,15 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
 - Job 001 also has `clips - blurred background/` (second vertical style, made with the re-cut script).
 - Jobs 002–006 were made with the default "zoomed to fill" style from 720p copies (soft edges by
   design). The blurred-background style can be added later with the re-cut script (no new download).
+- Phone-shot (vertical) source videos are not handled well yet: the download rule caps by height,
+  so a vertical video gets a smaller copy than ideal and may be downloaded again for every job
+  (reviewer's inference from the code, not tried live); a phone video with rotation metadata in
+  the landscape format gives a small picture (reviewer measured 406×720) — only a log note.
 - Not checked: 1080/1440/4K downloads; the look of the page in Safari.
 
 ## Change rules
-- Keep files small and single-purpose (largest today: `lib/titles.mjs`, 244 lines of pure rules); zero npm dependencies.
+- Keep files small and single-purpose (largest today: `lib/titles.mjs`, 225 lines of pure rules); zero npm dependencies.
+- One logical change per commit, by file path — two commits of 2026-11-25 bundled several changes; do not copy that.
 - After any change: `node --test tests/` must stay green (read its exit code before committing);
   restart the server; run the smoke test or a practice job on the private server; show the output.
 - New working parts need automatic tests, including failure cases. Scripts that move or replace
@@ -274,3 +293,5 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
   rules with an honest log, safe re-cut `--into`, landscape for portrait videos, saved video
   reused only when tall enough, truthful soft-picture and fewer-clips notes, script to re-ask bad
   titles (with checked facts), always-on whole-job test.
+- 2026-11-25 v2.2 (third review) — title scripts that survive an interruption, text packs in the
+  right order, dry run with `--apply`, damaged saved copy ignored, cut-failure test.

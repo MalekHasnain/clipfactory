@@ -37,17 +37,19 @@ Leave that Terminal window open while you work; close it to stop the app.
 
 ## Good to know
 - **The file name is the title** — always exactly the same text. It has the shape
-  `Main Keyword - What happens in the clip`, it is 20–60 characters long, and the keyword always
-  comes first (phones cut longer titles). The extra hook titles contain the keyword too.
+  `Main Keyword - What happens in the clip`: an AI-written title is 20–60 characters long with the
+  keyword first (phones cut longer titles); the extra hook titles contain the keyword too.
+  A recording with no keyword gets no `Keyword - ` part; a clip the AI could not name is called `Moment n`.
 - **A title the AI could not write is marked in the clip's text file** — either it is built from
   the clip's own words (check it), or it is called `Moment n` (give it your own title).
 - **If you get fewer clips than you asked for, the app tells you the real reason** — for example
   the video is too short for that many, the AI could not find more separate moments where people
   really talk, or the AI service did not answer for some parts (then: start the job again).
-- **Gameplay without commentary:** the app can only judge moments where someone speaks. Quiet
-  clips are "looked at" (a picture description) so their titles still fit what is on screen.
-  The same video again? The saved video and transcript are reused — no new download (unless you
-  ask for a sharper copy than the one that was saved).
+- **Gameplay without commentary:** the app can only judge moments where someone speaks, and the
+  message says how many minutes of the video have almost no speech. Quiet clips are "looked at"
+  (a picture description) so their titles still fit what is on screen.
+- **The same video again?** The saved video and transcript are reused — no new download (unless
+  you ask for a sharper copy than the one that was saved).
 - The app answers only on this Mac (not from your phone or another computer).
 
 ## Fixing an older job
@@ -55,9 +57,9 @@ Leave that Terminal window open while you work; close it to stop the app.
   (old clips are archived inside the job, under `job info/replaced clips/`).
   A second style beside the first: add `--layout blur --into "clips - blurred background"`.
 - Titles in the current shape: `node scripts/refit-job-titles.mjs "<job folder>"`.
-- A wrong or plain title, asked again from the AI (shows the new title first, renames nothing):
-  `node scripts/retitle-job.mjs "<job folder>" --only 3 --dry-run` — remove `--dry-run` to apply it.
-  Old text files are kept under `job info/old titles/`.
+- A wrong or plain title, asked again from the AI: `node scripts/retitle-job.mjs "<job folder>" --only 3 --dry-run`
+  shows the new title and renames nothing; `node scripts/retitle-job.mjs "<job folder>" --apply` then applies
+  exactly that title. Old text files are kept under `job info/old titles/`.
 
 ## For AI agents
 Read `KB.md` in this folder first. Tests: `node --test tests/`.
