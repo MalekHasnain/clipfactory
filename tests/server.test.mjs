@@ -38,7 +38,7 @@ before(async () => {
   port = await freePort();
   server = spawn(process.execPath, ['server.mjs'], {
     cwd: ROOT,
-    env: { ...process.env, CLIPFACTORY_PORT: String(port), CLIPFACTORY_DATA_DIR: dataDir, CLIPFACTORY_ENV_FILE: path.join(dataDir, 'keys.env'), CLIPFACTORY_WORK_DIR: path.join(dataDir, 'work'), CLIPFACTORY_NO_OPEN: '1' },
+    env: { ...process.env, CLIPFACTORY_PORT: String(port), CLIPFACTORY_DATA_DIR: dataDir, CLIPFACTORY_ENV_FILE: path.join(dataDir, 'keys.env'), CLIPFACTORY_WORK_DIR: path.join(dataDir, 'work'), CLIPFACTORY_CACHE_DIR: path.join(dataDir, 'cache'), CLIPFACTORY_NO_OPEN: '1' },
   });
   await waitUntil(async () => { try { return (await request({ path: '/api/state' })).status === 200; } catch { return false; } }, { tries: 40, message: 'the test server did not start' });
 });

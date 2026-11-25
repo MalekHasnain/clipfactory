@@ -109,5 +109,24 @@ test('an earlier job that already saved the video is found by its YouTube id', a
     assert.equal(again.file, path.join(one, 'downloads', 'GTA 6 - ALL ENDINGS.mp4'));
     assert.equal(await findJobWithDownload('other', dir), null);
     assert.equal(await findJobWithDownload('', dir), null);
+    // a copy is reused only when the caller accepts it (a 720p copy must not serve a 1080p request)
+    assert.equal(await findJobWithDownload('abc', dir, async () => false), null);
+    assert.equal((await findJobWithDownload('abc', dir, async (file) => (await readFile(file, 'utf8')) === 'x')).job.number, 1);
+  } finally { await cleanup(dir); }
+});
+
+test('a copy that is not good enough is skipped and the next job\'s copy is tried; the jobs list shows the date from the record', async () => {
+  const dir = await tmp();
+  try {
+    for (const [n, content] of [[1, 'LOW COPY'], [2, 'TALL COPY']]) {
+      const job = path.join(dir, `00${n} - Video`);
+      await createJobFolders(job);
+      await writeText(path.join(job, 'downloads', 'v.mp4'), content);
+      await writeJson(path.join(job, 'job info', 'job.json'), { number: n, title: 'Video', source: 'youtube', videoId: 'abc', status: 'done', started: '2026-11-25T05:45:06.258Z', download: { file: 'downloads/v.mp4' } });
+    }
+    assert.equal((await findJobWithDownload('abc', dir)).job.number, 1); // the first job that has the video
+    const tall = await findJobWithDownload('abc', dir, async (file) => (await readFile(file, 'utf8')) === 'TALL COPY');
+    assert.deepEqual([tall.job.number, tall.meta.number, await readFile(tall.file, 'utf8')], [2, 2, 'TALL COPY']);
+    assert.deepEqual((await listJobs(dir)).map((j) => [j.number, j.created, j.hasDownload]), [[1, '2026-11-25T05:45:06.258Z', true], [2, '2026-11-25T05:45:06.258Z', true]]);
   } finally { await cleanup(dir); }
 });

@@ -77,6 +77,9 @@ test('every language survives the cleaning — not only languages written with a
   assert.equal(cleanSegments([...lines, ...lines.map((l) => ({ ...l, start: l.start + 50, end: l.end + 50 })), ...lines.map((l) => ({ ...l, start: l.start + 100, end: l.end + 100 }))], 4000).length, 24); // a non-English video is never "language drift"
   // the Urdu full stop and the Arabic question mark end a sentence too
   assert.deepEqual(wordsToSentences([{ start: 1, end: 1.5, text: 'کیا' }, { start: 1.5, end: 2, text: 'آپ' }, { start: 2, end: 2.5, text: 'ٹھیک؟' }, { start: 3, end: 3.5, text: 'جی' }]), [{ start: 1, end: 2.5, text: 'کیا آپ ٹھیک؟' }, { start: 3, end: 3.5, text: 'جی' }]);
+  // the Hindi full stop (।) and the Chinese/Japanese one (。) end a sentence too
+  assert.deepEqual(wordsToSentences([{ start: 1, end: 1.5, text: 'मैं' }, { start: 1.5, end: 2, text: 'ठीक' }, { start: 2, end: 2.5, text: 'हूँ।' }, { start: 3, end: 3.5, text: 'जी' }]), [{ start: 1, end: 2.5, text: 'मैं ठीक हूँ।' }, { start: 3, end: 3.5, text: 'जी' }]);
+  assert.deepEqual(wordsToSentences([{ start: 1, end: 1.5, text: '你好。' }, { start: 2, end: 2.5, text: '再见。' }]).map((s) => s.text), ['你好。', '再见。']);
   assert.match(transcriptText([lines[0]]), /^\[00:00\] یہ ایک جملہ/);
   assert.equal(countWords(lines.slice(0, 1)), 10);
 });
