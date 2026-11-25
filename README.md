@@ -18,8 +18,8 @@ Leave that Terminal window open while you work; close it to stop the app.
    - **Vertical Short — blurred background**: the whole picture stays sharp in the middle, with a
      blurred copy of it above and below. Nothing is cut off and it stays sharp at any quality.
    - **Landscape**: wide like the original (this is **not** a Short).
-3. Choose **Video quality** (720p is the default), how many clips and the min/max seconds.
-   Click **🎬 Make my clips**.
+3. Choose how many clips and the min/max seconds. For a YouTube link also choose **Video quality**
+   (720p is the default). Click **🎬 Make my clips**.
 4. When it is done, click **📂 Open this job's folder**.
 
 ## Where everything is saved
@@ -36,14 +36,18 @@ Leave that Terminal window open while you work; close it to stop the app.
 ```
 
 ## Good to know
-- **The file name is the title.** It has the shape `Main Keyword - What happens in the clip`,
-  it is 20–60 characters long, and the keyword always comes first (phones cut longer titles).
+- **The file name is the title** — always exactly the same text. It has the shape
+  `Main Keyword - What happens in the clip`, it is 20–60 characters long, and the keyword always
+  comes first (phones cut longer titles). The extra hook titles contain the keyword too.
+- **A title the AI could not write is marked in the clip's text file** — either it is built from
+  the clip's own words (check it), or it is called `Moment n` (give it your own title).
 - **If you get fewer clips than you asked for, the app tells you the real reason** — for example
   the video is too short for that many, the AI could not find more separate moments where people
   really talk, or the AI service did not answer for some parts (then: start the job again).
 - **Gameplay without commentary:** the app can only judge moments where someone speaks. Quiet
   clips are "looked at" (a picture description) so their titles still fit what is on screen.
-  The same video again? The saved video and transcript are reused — no new download.
+  The same video again? The saved video and transcript are reused — no new download (unless you
+  ask for a sharper copy than the one that was saved).
 - The app answers only on this Mac (not from your phone or another computer).
 
 ## Fixing an older job
@@ -51,9 +55,12 @@ Leave that Terminal window open while you work; close it to stop the app.
   (old clips are archived inside the job, under `job info/replaced clips/`).
   A second style beside the first: add `--layout blur --into "clips - blurred background"`.
 - Titles in the current shape: `node scripts/refit-job-titles.mjs "<job folder>"`.
+- A wrong or plain title, asked again from the AI (shows the new title first, renames nothing):
+  `node scripts/retitle-job.mjs "<job folder>" --only 3 --dry-run` — remove `--dry-run` to apply it.
+  Old text files are kept under `job info/old titles/`.
 
 ## For AI agents
 Read `KB.md` in this folder first. Tests: `node --test tests/`.
 
 Made for MALIK. Started 2026-11-19; job folders, keyword titles and honest clip counts added
-2026-11-25; vertical Shorts the same day.
+2026-11-25; vertical Shorts and the second review's fixes the same day.
