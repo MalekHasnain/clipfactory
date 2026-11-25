@@ -57,6 +57,30 @@ test('only text at the bottom centre counts: money counters, signs, button hints
   assert.deepEqual(subtitleLinesFromFrames([f], { start: 8 }), [{ start: 8, end: 8.5, text: 'Stupid Get in the car' }]);
 });
 
+test('real pictures from a game video: the dialogue line is kept, the game\'s task text below it and signs in capitals are not', () => {
+  const dialogue = (text, y = 0.18) => ({ text, x: 0.3, y, w: 0.4, h: 0.06 });
+  const task = (text) => ({ text, x: 0.4, y: 0.06, w: 0.2, h: 0.055 }); // "Get in the car" — shown under the dialogue
+  const frames = [
+    frame([dialogue("Cellerica's all about health and wellness."), { text: 'CELLERICA CONFERENCE HALL B', x: 0.2, y: 0.3, w: 0.6, h: 0.05 }, task('Follow Andy')]),
+    frame([dialogue("Cellerica's all about health and wellness."), task('Follow Andy')]),
+    frame([dialogue('so this kind of stuff goes on all the time.'), task('Follow Andy')]),
+    frame([dialogue('so this kind of stuff goes on all the time.'), task('Follow Andy')]),
+    frame([dialogue('Come on, isn\'t this amazing?')]),
+    frame([dialogue('Come on, isn\'t this amazing?'), task('Follow Andy')]),
+  ];
+  assert.deepEqual(subtitleLinesFromFrames(frames).map((l) => l.text), ["Cellerica's all about health and wellness.", 'so this kind of stuff goes on all the time.', "Come on, isn't this amazing?"]);
+  // a second subtitle line above the first belongs to it; the task text under the dialogue stays the same for nine seconds and is left out
+  const twoLines = [
+    ...Array.from({ length: 5 }, () => frame([dialogue('Stupid', 0.3), dialogue('Get in the car', 0.18), task('Escape with Jason')])),
+    ...Array.from({ length: 5 }, () => frame([dialogue("It's Leonida, baby."), task('Escape with Jason')])),
+    ...Array.from({ length: 8 }, () => frame([dialogue('Look what the law chased in...'), task('Escape with Jason')])),
+  ];
+  assert.deepEqual(subtitleLinesFromFrames(twoLines).map((l) => l.text), ['Stupid Get in the car', "It's Leonida, baby.", 'Look what the law chased in...']);
+  // without the baseline rule a task text that changes as often as dialogue would be joined to it — that is accepted noise
+  const shortTasks = Array.from({ length: 4 }, (_, i) => frame([dialogue('Look what the law chased in...'), task(i % 2 ? 'Follow Andy' : 'Get in the car')]));
+  assert.deepEqual(subtitleLinesFromFrames(shortTasks).map((l) => l.text), ['Look what the law chased in...']);
+});
+
 test('text that stays on screen like a banner is not a subtitle', () => {
   const banner = Array.from({ length: 24 }, () => frame([box('Meet me at the docks')])) // 12 seconds of the same line: a banner
     .concat(Array.from({ length: 4 }, () => frame([box('Fine. See you there.')]))); // then two seconds of a real line
