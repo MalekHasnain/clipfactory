@@ -110,6 +110,7 @@ test('a whole job with a local recording, offline: folder → transcript → mom
     assert.deepEqual(c.altTitles, [`GTA 6: Other Angle ${job.clips.indexOf(c) + 1}`]); // hook titles: one per clip, never the same twice in a job
     assert.ok(c.description.length >= 20 && c.tags[0] === 'gta 6' && c.hashtags.length >= 1 && !c.hashtags.includes(''));
     assert.match(c.said, /Line \d+ of the story/);
+    assert.equal(c.subtitles, ''); // this test video has no subtitles in its picture
     assert.ok(c.reason && c.start >= 0 && c.end <= 40);
     const made = await app.video.probeFile(path.join(job.folder, c.file));
     assert.deepEqual([made.width, made.height], [1080, 1920], 'a Short is a vertical 1080×1920 video');
@@ -133,7 +134,7 @@ test('a whole job with a local recording, offline: folder → transcript → mom
   assert.ok(meta.started && meta.finished && meta.transcript.words >= 40 && meta.log === undefined, 'the record holds facts only, not the live log');
   assert.ok(!JSON.stringify(meta).includes('dummy-'), 'no key in the record');
   const log = await text(job.folder, 'job info', 'log.txt');
-  for (const line of ['Job folder:', 'Transcript saved: 8 sentences', 'moment', 'Main keyword: "GTA 6"', 'Clip format: vertical 1080×1920, blurred background', 'Titles written for 2 clips', 'DONE — 2 clips saved in:']) assert.ok(log.includes(line), `log is missing: ${line}`);
+  for (const line of ['Job folder:', 'Transcript saved: 8 sentences', 'moment', 'Main keyword: "GTA 6"', 'Reading the on-screen subtitles', 'No on-screen subtitles found in this video', 'Clip format: vertical 1080×1920, blurred background', 'Titles written for 2 clips', 'DONE — 2 clips saved in:']) assert.ok(log.includes(line), `log is missing: ${line}`);
 
   // the real flow asked its three questions — and never the network
   assert.ok(llm.asked.some((q) => /Find \d+ of the BEST moments/.test(q)), 'moments were asked');

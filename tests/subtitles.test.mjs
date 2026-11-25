@@ -1,0 +1,109 @@
+// On-screen subtitles: the pure part always; the real text reading on a Mac that has the Swift
+// compiler (the helper program is built into the app folder — it is the app's own tool, no job
+// folder, cache or key file is touched).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { mkdtemp, rm, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { subtitleLinesFromFrames, subtitleText, sameSubtitle, subtitleBoxes, visionLanguage, ensureOcrTool, readSubtitles, OCR_BINARY } from '../lib/subtitles.mjs';
+import { makeTestVideo } from './helpers.mjs';
+
+const frame = (lines) => ({ lines });
+const box = (text, cx = 0.5, y = 0.18, w = 0.3, h = 0.03) => ({ text, x: cx - w / 2, y, w, h });
+
+test('the same subtitle in neighbouring pictures becomes one line; slightly different readings keep the one seen most often', () => {
+  const lines = subtitleLinesFromFrames([
+    frame([box("Cellerica's all about health and wellness.")]),
+    frame([box('Cellerica s all about health and wellness,')]),
+    frame([box("Cellerica's all about health and wellness.")]),
+    frame([]),
+    frame([]),
+    frame([box('Nice...')]),
+    frame([]),
+    frame([box('Come on, isn\'t this amazing?')]),
+    frame([box("Comne on, isn't this amazing?")]),
+  ], { start: 27, step: 0.5 });
+  assert.deepEqual(lines, [
+    { start: 27, end: 28.5, text: "Cellerica's all about health and wellness." },
+    { start: 29.5, end: 30, text: 'Nice...' },
+    { start: 30.5, end: 31.5, text: "Come on, isn't this amazing?" },
+  ]);
+  assert.equal(subtitleText(lines), "[00:27] Cellerica's all about health and wellness.\n[00:30] Nice...\n[00:31] Come on, isn't this amazing?"); // times are rounded to seconds
+  assert.deepEqual(subtitleLinesFromFrames([]), []);
+  assert.deepEqual(subtitleLinesFromFrames([frame([]), frame(null), { lines: 'broken' }]), []);
+});
+
+test('only text at the bottom centre counts: money counters, signs, button hints and plain numbers are ignored; two stacked lines are one subtitle', () => {
+  const f = frame([
+    { text: '$6,832', x: 0.91, y: 0.78, w: 0.05, h: 0.03 },
+    { text: 'NO ALCOHOL', x: 0.62, y: 0.73, w: 0.06, h: 0.017 },
+    { text: '00:14.744', x: 0.87, y: 0.06, w: 0.11, h: 0.05 },
+    { text: 'PROVOKE', x: 0.92, y: 0.05, w: 0.06, h: 0.03 },
+    { text: '20 80', x: 0.44, y: 0.12, w: 0.05, h: 0.02 },
+    { text: 'Get in the car', x: 0.45, y: 0.06, w: 0.10, h: 0.025 },
+    { text: 'Stupid', x: 0.44, y: 0.18, w: 0.05, h: 0.028 },
+  ]);
+  assert.deepEqual(subtitleBoxes(f).map((l) => l.text), ['Stupid', 'Get in the car']); // top line first
+  assert.deepEqual(subtitleLinesFromFrames([f], { start: 8 }), [{ start: 8, end: 8.5, text: 'Stupid Get in the car' }]);
+});
+
+test('two different lines are never taken for the same subtitle, however short', () => {
+  assert.equal(sameSubtitle("I don't like this", 'I do like this'), false);
+  assert.equal(sameSubtitle("isn't this amazing", 'isn t this amazing'), true);
+  assert.equal(sameSubtitle('Nice', 'Nice one'), false);
+  assert.equal(sameSubtitle('Look what the law chased in...', 'Look what the law chased in'), true);
+  assert.equal(sameSubtitle('', ''), false);
+});
+
+test('the text reader gets a language it knows, or detects one itself', () => {
+  assert.equal(visionLanguage('en'), 'en-US');
+  assert.equal(visionLanguage('pt-BR'), 'pt-BR');
+  assert.equal(visionLanguage('ur'), null); // not in its list: it detects the language itself
+  assert.equal(visionLanguage('auto'), null);
+  assert.equal(visionLanguage(undefined), 'en-US');
+});
+
+const MAC = process.platform === 'darwin';
+const needsMac = MAC ? false : 'reads text with the Mac\'s own recognition (the Vision framework)';
+const HELPERS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'helpers');
+const sh = promisify(execFile);
+
+test('the real text reader: built once, reads the subtitles of a real video and ignores pictures without any', { skip: needsMac, timeout: 400000 }, async () => {
+  const built = await ensureOcrTool({});
+  if (!built) { assert.ok(true, 'this Mac has no Swift compiler, so the feature reports that it is off'); return; } // said plainly in the app's log
+  const dir = await mkdtemp(path.join(tmpdir(), 'cf-subtitles-test-'));
+  try {
+    // two pictures, each with one line of text in the lower middle (drawn by the Mac — this ffmpeg cannot draw text)
+    const maker = path.join(dir, 'make-text-picture');
+    await sh('xcrun', ['swiftc', '-O', path.join(HELPERS, 'make-text-picture.swift'), '-o', maker]);
+    const pics = [];
+    for (const [i, line] of ['Get in the car', 'Look what the law chased in'].entries()) {
+      pics.push(path.join(dir, `sub${i}.png`));
+      await sh(maker, [line, pics[i]]);
+    }
+    // a real little video with those two "subtitles" in its first 8 seconds, and none after that
+    const video = path.join(dir, 'with subtitles.mp4');
+    await sh('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-loop', '1', '-i', pics[0], '-loop', '1', '-i', pics[1], '-t', '12',
+      '-filter_complex', "[0:v][1:v]overlay=0:0:enable='between(t,1,3.5)'[a];[a][2:v]overlay=0:0:enable='between(t,4.5,7.5)'",
+      '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', video]);
+    const logs = [];
+    const subs = await readSubtitles({ sourceFile: video, clips: [{ start: 0, end: 8 }, { start: 9, end: 11.5 }], work: dir, log: (m) => logs.push(m) });
+    assert.deepEqual(subs[0].lines.map((l) => l.text), ['Get in the car', 'Look what the law chased in']);
+    assert.ok(Math.abs(subs[0].lines[0].start - 1) <= 0.6 && Math.abs(subs[0].lines[1].start - 4.5) <= 0.6, JSON.stringify(subs[0].lines));
+    assert.equal(subs[1], null); // that part of the video shows no subtitle
+    assert.match(subs[0].text, /^\[00:01\] Get in the car\n\[00:0[45]\] Look what the law chased in$/);
+    assert.deepEqual(logs, ['On-screen subtitles read for 1 of 2 clips (the exact words written in the picture).']);
+
+    // a video without any subtitles: nothing is invented, and the rest is not read once the first clips show none
+    const plain = await makeTestVideo(path.join(dir, 'plain.mp4'), { seconds: 12, width: 1280, height: 720, sound: null });
+    const logs2 = [];
+    const none = await readSubtitles({ sourceFile: plain, clips: [0, 3, 6, 9].map((t) => ({ start: t, end: t + 2.5 })), work: dir, log: (m) => logs2.push(m) });
+    assert.deepEqual(none, [null, null, null, null]);
+    assert.deepEqual(logs2, ['No on-screen subtitles found in this video — titles use the heard text.']);
+    assert.deepEqual((await readdir(dir)).filter((f) => f.startsWith('subtitles')), []); // the pictures are cleaned up
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

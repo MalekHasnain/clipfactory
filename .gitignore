@@ -4,3 +4,4 @@ exports/
 .cache/
 models/
 .DS_Store
+bin/

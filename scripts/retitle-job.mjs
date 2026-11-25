@@ -73,7 +73,7 @@ const visualOf = (c) => [c.visual, facts ? `Checked against the clip itself: ${f
 console.log(`Asking the AI for new titles for ${targets.length} of ${meta.clips.length} clip${plural(meta.clips.length)} of "${meta.title}"…`);
 const items = await writeTitles({
   videoTitle: meta.topic || meta.title, keywords,
-  clips: targets.map(({ c }) => ({ start: c.start, end: c.end, text: c.said, visual: visualOf(c) })),
+  clips: targets.map(({ c }) => ({ start: c.start, end: c.end, text: c.said, visual: visualOf(c), subtitles: c.subtitles || null })),
   llm: askLLM, log: (m) => console.log(`  ${m}`),
   used: kept.flatMap((c) => [c.title, ...(c.altTitles || [])]), // the titles and hook titles of the other clips stay taken
 });
