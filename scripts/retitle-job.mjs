@@ -45,7 +45,7 @@ if (values.apply) {
   if (!Array.isArray(meta.clips) || !meta.clips.length) { console.log('This job has no clips. Nothing to do.'); process.exit(0); }
   if (!existsSync(proposalFile)) usageError('There is no saved proposal for this job — run with --dry-run first.');
   const proposal = JSON.parse(await readFile(proposalFile, 'utf8'));
-  if (JSON.stringify(proposal.before) !== JSON.stringify(meta.clips.map((c) => c.title))) usageError('This job changed since the proposal was made — run with --dry-run again.');
+  if (JSON.stringify(proposal.before) !== JSON.stringify(meta.clips)) usageError('This job changed since the proposal was made — run with --dry-run again.'); // whole clip records, not only the titles
   let result;
   try { result = await applyTitles(jobDir, meta, proposal.clips, { logLine: () => proposal.logLine }); } catch (e) { console.error(e.message); process.exit(1); }
   for (const ch of proposal.changes) console.log(`  clip ${ch.n}: "${ch.from}"  →  "${ch.to}"`);
@@ -92,7 +92,7 @@ if (!changes.length) { console.log('Nothing to change.'); process.exit(0); }
 for (const ch of changes) console.log(`  clip ${ch.n}: "${ch.from}"  →  "${ch.to}"`);
 const logLine = `===== ${nowLocal()}: the AI wrote new titles for ${changes.length} clip${plural(changes.length)} (${changes.map((ch) => `#${ch.n}: "${ch.from}" → "${ch.to}"`).join('; ')}) =====`;
 if (values['dry-run']) {
-  await writeJson(proposalFile, { made: new Date().toISOString(), before: meta.clips.map((c) => c.title), changes, clips: next, logLine });
+  await writeJson(proposalFile, { made: new Date().toISOString(), before: meta.clips, changes, clips: next, logLine });
   console.log('Dry run: nothing was renamed. This proposal is saved — apply exactly these titles with:  --apply');
   process.exit(0);
 }

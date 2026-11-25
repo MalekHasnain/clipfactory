@@ -121,7 +121,7 @@ test('one bad title is asked again: file, packs, combined files, record and the 
   assert.deepEqual(afterDry, before);
   assert.equal((await readJson(path.join(jobDir, 'job info', 'job.json'))).clips[1].title, TITLES[1]);
   const proposal = await readJson(path.join(jobDir, 'job info', 'proposed titles.json'));
-  assert.deepEqual([proposal.before, proposal.changes.map((ch) => [ch.n, ch.from, ch.to])], [TITLES, [[2, TITLES[1], 'GTA 6 - Fresh Title Number 1 From The AI']]]);
+  assert.deepEqual([proposal.before.map((c) => c.title), proposal.changes.map((ch) => [ch.n, ch.from, ch.to])], [TITLES, [[2, TITLES[1], 'GTA 6 - Fresh Title Number 1 From The AI']]]);
 
   const out = await run(jobDir, '--only', '2');
   assert.match(out, /Asking the AI for new titles for 1 of 3 clips of "GTA 6 - Test Video"/);
@@ -374,11 +374,15 @@ test('the dry run saves its proposal; --apply applies exactly that, without aski
   const changed = await makeJob('014 - Changed job');
   await run(changed, '--only', '2', '--dry-run');
   const meta = await readJson(path.join(changed, 'job info', 'job.json'));
-  meta.clips[0].title = 'GTA 6 - Renamed By Hand';
-  await writeFile(path.join(changed, 'job info', 'job.json'), JSON.stringify(meta));
   const before = await snapshot(changed);
+  assert.match(await runFail(changed, '--apply'), /applied as shown\./); // nothing changed → the proposal still applies
+  await run(changed, '--only', '3', '--dry-run');
+  const edited = await readJson(path.join(changed, 'job info', 'job.json'));
+  edited.clips[0].tags = ['gta 6', 'edited by hand']; // a change outside the titles must also be noticed
+  await writeFile(path.join(changed, 'job info', 'job.json'), JSON.stringify(edited));
+  const beforeHandEdit = await snapshot(changed);
   assert.match(await runFail(changed, '--apply'), /This job changed since the proposal was made — run with --dry-run again\./);
-  assert.deepEqual(await snapshot(changed), before);
+  assert.deepEqual(await snapshot(changed), beforeHandEdit);
 });
 
 test('a missing clip file stops before the AI is asked; a hook title another clip already has is not given again', async () => {
