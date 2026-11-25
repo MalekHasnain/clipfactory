@@ -85,8 +85,9 @@ test('a whole job with a local recording: speech → moments → keyword titles 
   assert.equal(clipFiles.length, job.clips.length);
   assert.ok(clipFiles.every((f) => f.endsWith('.mp4') && !/\.tmp/.test(f)));
   for (const c of job.clips) {
-    // the title is the file name; keyword first; 20–60 characters; hook titles, description and tags
-    assert.equal(path.basename(c.file), `${c.title.replace(/[\\/:*?"<>|]/g, ' ')}.mp4`);
+    // the title IS the file name; keyword first; 20–60 characters; hook titles, description and tags
+    assert.equal(path.basename(c.file), `${c.title}.mp4`);
+    assert.ok(!/[\\/:*?"<>|]/.test(c.title), `the title holds a sign a file name cannot hold: ${c.title}`);
     assert.ok(c.title.length >= 20 && c.title.length <= 60, `title length ${c.title.length}: ${c.title}`);
     assert.ok(/habit/i.test(c.title.toLowerCase()), `title should carry the keyword: ${c.title}`);
     assert.ok(c.altTitles.length >= 1 && c.altTitles.length <= 4);
