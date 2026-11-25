@@ -7,7 +7,7 @@
 // they load, so everything is redirected to private places FIRST, and that is checked.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -77,6 +77,7 @@ before(async () => {
   app = {
     jobRunner: await import('../lib/jobRunner.mjs'),
     jobSource: await import('../lib/jobSource.mjs'),
+    makeClips: await import('../lib/makeClips.mjs').then((m) => m.makeClips),
     video: await import('../lib/video.mjs'),
     storage: await import('../lib/storage.mjs'),
   };
@@ -204,6 +205,29 @@ test('only one job runs at a time; a request that cannot start a job is refused 
   assert.ok(clamped.log.some((l) => /this video can hold at most 8 separate clips of 5\+ seconds — making 8 instead of 200/.test(l)));
 });
 
+test('a clip that cannot be cut is skipped and reported; only when no clip can be cut does the step fail', async () => {
+  const folder = path.join(dataDir, '090 - Cut failure');
+  await app.storage.createJobFolders(folder);
+  const dims = await app.video.probeFile(video);
+  const logs = [];
+  const ctxOf = (sourceFile) => ({ j: { folder, title: 'my recording', source: 'local', topic: 'GTA 6', duration: 40, clipsWanted: 2, clipsRequested: 2, minLen: 5, maxLen: 15, quality: 720, layout: 'fill', vision: false, notice: '', clips: [], description: '', tags: [] }, log: (m) => logs.push(m), setPhase: () => {}, work: workDir, cookieArgs: [], sourceFile, dims, segments: makeSegments(40, 5), llm: makeStandInLlm().llm });
+  // the path of the second clip is blocked by a folder of that name → that clip cannot be made, the first one can
+  await mkdir(path.join(folder, 'clips', 'GTA 6 - Scene 2 From The Mission.mp4'));
+  const ctx = ctxOf(video);
+  await app.makeClips(ctx);
+  assert.deepEqual(ctx.j.clips.map((c) => c.title), ['GTA 6 - Scene 1 From The Mission']);
+  assert.match(ctx.j.notice, /1 clip could not be cut and was skipped\./);
+  assert.ok(logs.some((l) => /could not cut this clip/.test(l)));
+  const files = (await readdir(path.join(folder, 'clips'), { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name).sort();
+  assert.deepEqual(files, ['GTA 6 - Scene 1 From The Mission.mp4']); // no half-written file is left behind
+  assert.match(await text(folder, 'upload pack', 'ALL CLIPS.txt'), /^1 clip from: my recording\n/);
+  assert.deepEqual(await names(folder, 'upload pack'), ['ALL CLIPS.txt', 'GTA 6 - Scene 1 From The Mission.txt', 'upload pack.csv']);
+  // when not one clip can be made (the video is gone), the step fails with a clear message
+  const broken = ctxOf(path.join(dir, 'not-there.mp4'));
+  await assert.rejects(app.makeClips(broken), /No clips could be cut — read the lines above for the reason\./);
+  assert.deepEqual(broken.j.clips, []);
+});
+
 test('a saved YouTube video is reused only when it is tall enough for the chosen quality', async () => {
   // an earlier job that saved a 480-tall copy of video "abc"
   const earlier = path.join(dataDir, '097 - Earlier');
@@ -234,6 +258,17 @@ test('a saved YouTube video is reused only when it is tall enough for the chosen
   assert.equal(low.sourceFile, null);
   assert.equal(low.j.download, null);
   assert.deepEqual(lines, []);
+
+  // a saved copy that cannot be read any more is named in the log and ignored — the job is not lost
+  const brokenSave = path.join(dataDir, '096 - Damaged copy');
+  await app.storage.createJobFolders(brokenSave);
+  await writeFile(path.join(brokenSave, 'downloads', 'broken.mp4'), 'THIS IS NOT A VIDEO');
+  await app.storage.writeJson(path.join(brokenSave, 'job info', 'job.json'), { number: 96, title: 'Damaged', source: 'youtube', videoId: 'zzz', status: 'done', download: { file: 'downloads/broken.mp4' } });
+  const damaged = { j: { source: 'youtube', title: 'New', folder: newJob, videoId: 'zzz', quality: 480, bestHeight: 2160, keepVideo: false, download: null }, log: (m) => damagedLines.push(m), setPhase: () => {}, work: workDir, cookieArgs: [], sourceFile: null, dims: { width: 0, height: 0 } };
+  const damagedLines = [];
+  await app.jobSource.getVideo(damaged);
+  assert.equal(damaged.sourceFile, null);
+  assert.deepEqual(damagedLines, ['The video saved in job 096 (096 - Damaged copy/downloads/broken.mp4) could not be read — it is ignored.']);
 
   // 720p asked but YouTube itself has this video only in 480p: the saved copy is the best there is → reused
   const bestThereIs = mk(720, 480);
