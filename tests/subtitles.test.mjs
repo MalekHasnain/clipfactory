@@ -81,6 +81,25 @@ test('real pictures from a game video: the dialogue line is kept, the game\'s ta
   assert.deepEqual(subtitleLinesFromFrames(shortTasks).map((l) => l.text), ['Look what the law chased in...']);
 });
 
+test('a flickering watermark above the dialogue is left out; a second subtitle line above it is kept', () => {
+  const dialogue = (text, y = 0.18) => ({ text, x: 0.3, y, w: 0.4, h: 0.06 });
+  const mark = (text) => ({ text, x: 0.42, y: 0.3, w: 0.16, h: 0.03 }); // "BEN-GUN": read differently in every picture
+  const frames = [
+    frame([dialogue("I'm not driving a minivan, Jay. C'mon."), mark('BEN GUN')]),
+    frame([dialogue("I'm not driving a minivan, Jay. C'mon."), mark('BE GUN')]),
+    frame([dialogue("I'm not driving a minivan, Jay. C'mon."), mark('BEN- UN')]),
+    frame([dialogue("I'm not driving a minivan, Jay. C'mon."), mark('GUN BEI')]),
+    frame([dialogue("I'm not driving a minivan, Jay. C'mon.")]),
+    frame([dialogue('Yeah but, how would they have found out?'), mark('BEN GUN')]),
+    frame([dialogue('Yeah but, how would they have found out?'), mark('BV6 29R')]),
+    frame([dialogue('Yeah but, how would they have found out?'), mark('BEN')]),
+  ];
+  assert.deepEqual(subtitleLinesFromFrames(frames).map((l) => l.text), ["I'm not driving a minivan, Jay. C'mon.", 'Yeah but, how would they have found out?']);
+  // a real second line appears and disappears together with the line under it
+  const pair = [...Array.from({ length: 4 }, () => frame([dialogue('Stupid', 0.3), dialogue('Get in the car')])), ...Array.from({ length: 4 }, () => frame([dialogue('It\'s okay. It\'ll all be over soon.')]))];
+  assert.deepEqual(subtitleLinesFromFrames(pair).map((l) => l.text), ['Stupid Get in the car', "It's okay. It'll all be over soon."]);
+});
+
 test('text that stays on screen like a banner is not a subtitle', () => {
   const banner = Array.from({ length: 24 }, () => frame([box('Meet me at the docks')])) // 12 seconds of the same line: a banner
     .concat(Array.from({ length: 4 }, () => frame([box('Fine. See you there.')]))); // then two seconds of a real line
