@@ -3,3 +3,4 @@ exports/
 .env
 .cache/
 models/
+.DS_Store
