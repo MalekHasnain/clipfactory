@@ -276,10 +276,21 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
 - A phone video stored sideways (a "turn 90°" note) is now measured as the picture shown
   (`probeFile` reads the turn note), so every format handles it; measured 2026-11-25: the
   landscape format of a turned 1280×720 file gave 406×720 before, 480×854 at quality 480 now.
-- Not checked: 1080/1440/4K downloads; the look of the page in Safari.
+- After a title change that was interrupted, the finishing run can leave harmless untidiness in
+  `job info/old titles/` (the old packs split over two numbered folders, a copy of a NEW text
+  under an old clip's name in the second folder), a doubled log line, or an empty `.renaming`
+  in a second-format folder. Nothing is lost (reviewer's crash sweep, 2026-11-25). Cleaner:
+  put the old packs away before the first rename.
+- A stray file in a second-format folder (`clips - blurred background/`) stops a title change
+  half-way and every later start repeats the stop (nothing is lost). To do: check those folders
+  before anything moves, and write the record before that loop.
+- `scripts/recut-job-clips.mjs` neither finishes nor refuses a job whose title change was
+  interrupted. To do: finish it first, like the two title scripts do.
+- Not checked: 1080/1440/4K downloads; the look of the page in Safari; the ffprobe fallback
+  for an older ffprobe (the Windows bundle may need it).
 
 ## Change rules
-- Keep files small and single-purpose (largest today: `lib/titles.mjs`, 225 lines of pure rules); zero npm dependencies.
+- Keep files small and single-purpose (largest today: `lib/titles.mjs`, 224 lines of pure rules); zero npm dependencies.
 - One logical change per commit, by file path — two commits of 2026-11-25 bundled several changes; do not copy that.
 - After any change: `node --test tests/` must stay green (read its exit code before committing);
   restart the server; run the smoke test or a practice job on the private server; show the output.
