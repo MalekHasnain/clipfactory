@@ -57,10 +57,12 @@ const run = async (jobDir, ...args) => (await start(jobDir, ...args)).stdout;
 const runFail = async (jobDir, ...args) => { try { return (await start(jobDir, ...args)).stdout; } catch (e) { return `${e.stdout}${e.stderr}`; } };
 const text = async (...subs) => readFile(path.join(...subs), 'utf8');
 // every file of the job with the start of its content — to prove that nothing at all changed
-const snapshot = async (jobDir) => {
+const snapshot = async (root, rel = '') => {
   const out = {};
-  for (const sub of ['clips', 'upload pack', 'job info', 'clips - blurred background']) {
-    out[sub] = Object.fromEntries(await Promise.all((await names(jobDir, sub)).map(async (f) => [f, (await text(jobDir, sub, f)).slice(0, 60)])));
+  for (const e of await readdir(path.join(root, rel), { withFileTypes: true })) {
+    if (e.name === '.DS_Store') continue;
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    out[r] = e.isDirectory() ? await snapshot(root, r) : (await readFile(path.join(root, r), 'utf8')).slice(0, 60);
   }
   return out;
 };
@@ -226,6 +228,24 @@ test("a file that is in the way but is not one of this job's clips stops everyth
   assert.equal(await text(jobDir, 'upload pack', 'GTA 6 - Put the Law, Chase, Did.txt'), 'old pack');
   assert.equal((await readJson(path.join(jobDir, 'job info', 'job.json'))).clips[1].title, TITLES[1]);
   mode = 'good';
+});
+
+test('facts checked by a person are given to the AI, kept with the clip and shown in its text pack', async () => {
+  const jobDir = await makeJob('009 - With facts');
+  const askedBefore = seen.length;
+  const out = await run(jobDir, '--only', '2', '--facts', "On-screen subtitles: 'Get in the car' and 'Look what the law chased in'.  A dark car arrives.");
+  assert.match(out, /clip 2: "GTA 6 - Put the Law, Chase, Did"  →  "GTA 6 - Fresh Title Number 1 From The AI"/);
+  assert.match(seen.at(-1).user, /Picture: Close-up of an old vehicle with a cigarette sign\. Checked against the clip itself: On-screen subtitles: 'Get in the car' and 'Look what the law chased in'\. A dark car arrives\./);
+  assert.equal(seen.length - askedBefore, 1);
+  const meta = await readJson(path.join(jobDir, 'job info', 'job.json'));
+  assert.match(meta.clips[1].visual, /^Close-up of an old vehicle with a cigarette sign\. Checked against the clip itself: On-screen subtitles/);
+  assert.match(await text(jobDir, 'upload pack', 'GTA 6 - Fresh Title Number 1 From The AI.txt'), /What the picture shows: .*Checked against the clip itself: On-screen subtitles/);
+  assert.equal(meta.clips[0].visual, null); // other clips: nothing added
+  // facts describe one clip
+  const before = await snapshot(jobDir);
+  assert.match(await runFail(jobDir, '--only', '1,3', '--facts', 'something'), /--facts describes one clip.*Nothing was changed\./);
+  assert.match(await runFail(jobDir, '--facts', 'something'), /--facts describes one clip.*Nothing was changed\./);
+  assert.deepEqual(await snapshot(jobDir), before);
 });
 
 test('every clip can be asked again at once', async () => {
