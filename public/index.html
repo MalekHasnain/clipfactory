@@ -128,11 +128,11 @@
 
     <label for="layout">Clip format</label>
     <select id="layout">
-      <option value="fill" selected>Vertical Short — zoomed to fill the phone screen</option>
-      <option value="blur">Vertical Short — whole picture sharp, blurred background</option>
+      <option value="blur" selected>Vertical Short — whole picture sharp, blurred background</option>
+      <option value="fill">Vertical Short — zoomed to fill the phone screen</option>
       <option value="landscape">Landscape — wide, like the original video (not a Short)</option>
     </select>
-    <div class="sub" id="layoutNote" style="margin:8px 0 0">A Short is a vertical 1080×1920 video. Zoomed clips come from the middle of the picture, so they look softer from a low-quality video; the blurred-background style stays sharp at any quality.</div>
+    <div class="sub" id="layoutNote" style="margin:8px 0 0">A Short is a vertical 1080×1920 video. The blurred-background style (the default) keeps the whole picture sharp at any quality. The zoomed style fills the whole screen, but shows only the middle of the picture and looks softer from a low-quality video.</div>
 
     <div class="row" style="margin-top:4px">
       <div><label for="clipsWanted">How many clips?</label><input type="number" id="clipsWanted" value="10" min="1" max="200"></div>

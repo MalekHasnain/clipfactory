@@ -105,7 +105,7 @@ test('a whole job with a local recording, offline: folder → transcript → mom
   assert.deepEqual(files, ['GTA 6 - Scene 1 From The Mission.mp4', 'GTA 6 - Scene 2 From The Mission.mp4']);
   for (const c of job.clips) {
     assert.equal(path.basename(c.file), `${c.title}.mp4`);
-    assert.deepEqual([c.layout, c.untitled, c.fallback], ['fill', false, false]);
+    assert.deepEqual([c.layout, c.untitled, c.fallback], ['blur', false, false]); // made in the default format without choosing one
     assert.ok(c.seconds >= 5 && c.seconds <= 16, `clip length ${c.seconds}s`);
     assert.deepEqual(c.altTitles, [`GTA 6: Other Angle ${job.clips.indexOf(c) + 1}`]); // hook titles: one per clip, never the same twice in a job
     assert.ok(c.description.length >= 20 && c.tags[0] === 'gta 6' && c.hashtags.length >= 1 && !c.hashtags.includes(''));
@@ -133,7 +133,7 @@ test('a whole job with a local recording, offline: folder → transcript → mom
   assert.ok(meta.started && meta.finished && meta.transcript.words >= 40 && meta.log === undefined, 'the record holds facts only, not the live log');
   assert.ok(!JSON.stringify(meta).includes('dummy-'), 'no key in the record');
   const log = await text(job.folder, 'job info', 'log.txt');
-  for (const line of ['Job folder:', 'Transcript saved: 8 sentences', 'moment', 'Main keyword: "GTA 6"', 'Clip format: vertical 1080×1920, zoomed to fill', 'Titles written for 2 clips', 'DONE — 2 clips saved in:']) assert.ok(log.includes(line), `log is missing: ${line}`);
+  for (const line of ['Job folder:', 'Transcript saved: 8 sentences', 'moment', 'Main keyword: "GTA 6"', 'Clip format: vertical 1080×1920, blurred background', 'Titles written for 2 clips', 'DONE — 2 clips saved in:']) assert.ok(log.includes(line), `log is missing: ${line}`);
 
   // the real flow asked its three questions — and never the network
   assert.ok(llm.asked.some((q) => /Find \d+ of the BEST moments/.test(q)), 'moments were asked');
@@ -197,7 +197,7 @@ test('only one job runs at a time; a request that cannot start a job is refused 
   // impossible numbers are brought into range instead of failing
   // impossible numbers are brought into range instead of failing (the video is 40 seconds long, so 200 clips cannot fit)
   const clamped = await app.jobRunner.startJob({ localPath: video, clipsWanted: 9999, minLen: 1, maxLen: 9999, quality: 7, layout: 'square' }, { llm: makeStandInLlm().llm, transcribe: makeStandInTranscribe().transcribe });
-  assert.deepEqual([clamped.clipsWanted, clamped.clipsRequested, clamped.minLen, clamped.maxLen, clamped.quality, clamped.layout, clamped.keepVideo, clamped.vision], [200, 200, 5, 300, 720, 'fill', true, true]);
+  assert.deepEqual([clamped.clipsWanted, clamped.clipsRequested, clamped.minLen, clamped.maxLen, clamped.quality, clamped.layout, clamped.keepVideo, clamped.vision], [200, 200, 5, 300, 720, 'blur', true, true]); // the owner's default format: blurred background
   await waitFor(clamped);
   assert.equal(clamped.status, 'done', clamped.error);
   assert.ok(clamped.clips.length >= 1 && clamped.clips.length <= 8, `a 40-second video holds at most 8 clips of 5 seconds: ${clamped.clips.length}`);

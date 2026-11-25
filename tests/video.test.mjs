@@ -25,7 +25,7 @@ test('what counts as a video file and as a YouTube link; quality and format choi
   assert.deepEqual([...QUALITIES], [2160, 1440, 1080, 720, 480]);
   assert.equal(DEFAULT_QUALITY, 720); // the owner's choice: 720p is fine
   assert.deepEqual([...LAYOUTS], ['fill', 'blur', 'landscape']);
-  assert.equal(DEFAULT_LAYOUT, 'fill'); // a Short is a vertical video
+  assert.equal(DEFAULT_LAYOUT, 'blur'); // the owner's choice 2026-11-25: sharp at any quality; a Short is a vertical video
   assert.deepEqual({ ...SHORT }, { width: 1080, height: 1920 });
   assert.equal(pictureFilter('landscape', { width: 1920, height: 1080 }, 1080), null);
   assert.equal(pictureFilter('landscape', { width: 1920, height: 1080 }, 720), 'scale=-2:720');
