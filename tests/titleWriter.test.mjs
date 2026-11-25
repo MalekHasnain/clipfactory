@@ -159,6 +159,20 @@ test('a mostly unusable first answer, then no second answer: the usable titles a
   assert.match(text, /NOTE: the AI wrote no usable title for 3 of 4 clips: 3 got titles built from the clips' own words — check these\./);
 });
 
+test('titles already taken by other clips (`used`) are never given again — compared without case and punctuation', async () => {
+  const taken = ['GTA 6 Endings - Scene 2 From The Endings', 'GTA 6 ENDINGS: Scene 5 from the endings'];
+  const clips = Array.from({ length: 6 }, (_, i) => clip(i));
+  const items = await writeTitles({ videoTitle: VIDEO, keywords: KW, clips, used: taken, llm: async (user) => {
+    const numbers = [...user.matchAll(/^(\d+)\. \[/gm)].map((m) => Number(m[1]));
+    return JSON.stringify({ clips: numbers.map((n) => ({ title: `GTA 6 Endings: Scene ${n} From The Endings` })) });
+  } });
+  assert.deepEqual(items.map((t) => t.title), [
+    'GTA 6 Endings - Scene 1 From The Endings', 'GTA 6 Endings - Scene 2 From The Endings 2', 'GTA 6 Endings - Scene 3 From The Endings',
+    'GTA 6 Endings - Scene 4 From The Endings', 'GTA 6 Endings - Scene 5 From The Endings 2', 'GTA 6 Endings - Scene 6 From The Endings',
+  ]);
+  assert.ok(items.every((t) => t.fileStem === t.title));
+});
+
 test('a worse second answer is not used: the better first one is kept, and the log says so', async () => {
   const clips = Array.from({ length: 8 }, (_, i) => clip(i));
   let calls = 0;

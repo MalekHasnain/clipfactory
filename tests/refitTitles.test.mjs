@@ -80,6 +80,39 @@ test('a record with its keywords needs no log line; a missing clip file stops be
   assert.throws(() => run(broken), /Missing clip file: clips\/GTA 6 Old\.mp4 — stopped/);
 });
 
+test('a missing clip anywhere in the list stops before the first rename — no job is left half changed', async () => {
+  const jobDir = path.join(dir, '005 - Second clip missing');
+  await createJobFolders(jobDir);
+  const clips = ['GTA 6 Endings First One Here', 'GTA 6 Endings Second One Here', 'GTA 6 Endings Third One Here'].map((title, i) => ({ file: `clips/${title}.mp4`, title, altTitles: [], description: 'd', tags: [], hashtags: [], start: i * 30, end: i * 30 + 20 }));
+  for (const c of [clips[0], clips[2]]) {
+    await writeFile(path.join(jobDir, c.file), `VIDEO ${c.title}`);
+    await writeFile(path.join(jobDir, 'upload pack', `${c.title}.txt`), 'old pack');
+  }
+  await writeFile(path.join(jobDir, 'upload pack', 'ALL CLIPS.txt'), 'old all');
+  await writeFile(path.join(jobDir, 'job info', 'job.json'), JSON.stringify({ number: 5, title: 'v', clips, keywords: { main: 'GTA 6 endings', focus: [] } }));
+  assert.throws(() => run(jobDir), /Missing clip file: clips\/GTA 6 Endings Second One Here\.mp4 — stopped\. Nothing was changed\./);
+  assert.deepEqual((await readdir(path.join(jobDir, 'clips'))).sort(), ['GTA 6 Endings First One Here.mp4', 'GTA 6 Endings Third One Here.mp4']); // the clip before the missing one was NOT renamed
+  assert.deepEqual((await readdir(path.join(jobDir, 'upload pack'))).sort(), ['ALL CLIPS.txt', 'GTA 6 Endings First One Here.txt', 'GTA 6 Endings Third One Here.txt']);
+  assert.equal(await readFile(path.join(jobDir, 'upload pack', 'ALL CLIPS.txt'), 'utf8'), 'old all');
+  assert.deepEqual((await readdir(path.join(jobDir, 'job info'))).sort(), ['job.json']); // nothing archived, no log written
+  assert.deepEqual(JSON.parse(await readFile(path.join(jobDir, 'job info', 'job.json'), 'utf8')).clips, clips);
+});
+
+test('a title with ? or " becomes exactly the file name; the old text packs are kept, not deleted', async () => {
+  const jobDir = path.join(dir, '006 - Signs in the title');
+  await createJobFolders(jobDir);
+  const clips = [{ file: 'clips/GTA 6 Endings Did He Really Do That.mp4', title: 'GTA 6 Endings: Did He Really Do That?', altTitles: [], description: 'd', tags: [], hashtags: [], start: 1, end: 2 }];
+  await writeFile(path.join(jobDir, clips[0].file), 'VIDEO');
+  await writeFile(path.join(jobDir, 'upload pack', 'GTA 6 Endings Did He Really Do That.txt'), 'old pack');
+  await writeFile(path.join(jobDir, 'job info', 'job.json'), JSON.stringify({ number: 6, title: 'v', clips, keywords: { main: 'GTA 6 endings', focus: [] } }));
+  assert.match(run(jobDir), /GTA 6 Endings - Did He Really Do That\n/);
+  assert.deepEqual(await readdir(path.join(jobDir, 'clips')), ['GTA 6 Endings - Did He Really Do That.mp4']);
+  assert.deepEqual((await readdir(path.join(jobDir, 'upload pack'))).sort(), ['ALL CLIPS.txt', 'GTA 6 Endings - Did He Really Do That.txt', 'upload pack.csv']);
+  assert.equal(await readFile(path.join(jobDir, 'job info', 'old titles', '1', 'GTA 6 Endings Did He Really Do That.txt'), 'utf8'), 'old pack'); // kept, not deleted
+  const meta = JSON.parse(await readFile(path.join(jobDir, 'job info', 'job.json'), 'utf8'));
+  assert.deepEqual([meta.clips[0].title, meta.clips[0].file], ['GTA 6 Endings - Did He Really Do That', 'clips/GTA 6 Endings - Did He Really Do That.mp4']);
+});
+
 test('wrong arguments or no keyword found → clear message, nothing touched', async () => {
   const jobDir = path.join(dir, '004 - No keyword');
   await createJobFolders(jobDir);
