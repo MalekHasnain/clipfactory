@@ -203,6 +203,9 @@ test('only one job runs at a time; a request that cannot start a job is refused 
   assert.equal(clamped.status, 'done', clamped.error);
   assert.ok(clamped.clips.length >= 1 && clamped.clips.length <= 8, `a 40-second video holds at most 8 clips of 5 seconds: ${clamped.clips.length}`);
   assert.match(clamped.notice, /You asked for 200 clips — \d+ (was|were) made\. A video of this length can hold at most 8 separate clips of 5 or more seconds\./);
+  // this job ran with the default settings, so the "Look at the picture" switch was ON: the subtitles were really read (this test video shows none)
+  assert.ok(clamped.log.some((l) => /No on-screen subtitles (found in this video|in the first \d+ clips)/.test(l)), `the subtitle step did not run: ${clamped.log.filter((l) => /subtitle/i.test(l)).join(' | ')}`);
+  assert.ok(clamped.clips.every((c) => c.subtitles === ''));
   assert.ok(clamped.log.some((l) => /this video can hold at most 8 separate clips of 5\+ seconds — making 8 instead of 200/.test(l)));
 });
 
