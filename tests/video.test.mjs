@@ -114,6 +114,23 @@ test('landscape is still possible: exact length, picture not enlarged, bigger on
   assert.deepEqual([n.width, n.height], [480, 854]);
   assert.deepEqual(outputSize('landscape', tdims, 480), { width: 480, height: 854 }); // what the app says it will make
   assert.equal(n.audioCodec, 'aac');
+
+  // a phone video stored sideways (1280×720 plus a "turn 90°" note): the app must see the picture that is SHOWN
+  const turned = path.join(dir, 'turned.mp4');
+  await exec('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-display_rotation', '90', '-i', big, '-c', 'copy', turned]); // needs ffmpeg 6 or newer
+  const rdims = await probeFile(turned);
+  assert.deepEqual([rdims.width, rdims.height], [720, 1280]);
+  const plain = await probeFile(big);
+  assert.deepEqual([plain.width, plain.height], [1280, 720]); // the same picture without a turn note is still wide
+  const upright = path.join(dir, 'upright.mp4');
+  await cutLocal({ quality: 480, layout: 'landscape' }, turned, rdims, { start: 0, end: 2 }, upright);
+  const u = await probeFile(upright);
+  assert.deepEqual([u.width, u.height], [480, 854]); // it used to come out 406×720: tiny
+  assert.deepEqual([u.width, u.height], [outputSize('landscape', rdims, 480).width, outputSize('landscape', rdims, 480).height]);
+  const full = path.join(dir, 'full.mp4');
+  await cutLocal({ quality: 720, layout: 'fill' }, turned, rdims, { start: 0, end: 2 }, full);
+  const shown = await probeFile(full);
+  assert.deepEqual([shown.width, shown.height], [1080, 1920]); // the default Short format, whole and sharp
 });
 
 test('a video that is already vertical stays whole in every vertical style', async () => {
