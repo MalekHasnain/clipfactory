@@ -26,13 +26,19 @@ test('the same subtitle in neighbouring pictures becomes one line; slightly diff
     frame([]),
     frame([box('Come on, isn\'t this amazing?')]),
     frame([box("Comne on, isn't this amazing?")]),
+    // what a video without dialogue subtitles shows at the bottom centre: a channel banner and stray fragments
+    frame([box('•ENJOYING THE VIDEO? - @NPOUIOL SUBSCRIBE • LIKED')]),
+    frame([box('ENDOYING THE VIDEO Temnaato SUBSCRIBE')]),
+    frame([box('I LIKE')]),
+    frame([box('RADI')]),
+    frame([box('00:14.744')]),
   ], { start: 27, step: 0.5 });
   assert.deepEqual(lines, [
     { start: 27, end: 28.5, text: "Cellerica's all about health and wellness." },
-    { start: 29.5, end: 30, text: 'Nice...' },
     { start: 30.5, end: 31.5, text: "Come on, isn't this amazing?" },
   ]);
-  assert.equal(subtitleText(lines), "[00:27] Cellerica's all about health and wellness.\n[00:30] Nice...\n[00:31] Come on, isn't this amazing?"); // times are rounded to seconds
+  // 'Nice...' is a real line but has one word: lines with less than two real words are left out, like the fragments of the banner
+  assert.equal(subtitleText(lines), "[00:27] Cellerica's all about health and wellness.\n[00:31] Come on, isn't this amazing?"); // times are rounded to seconds
   assert.deepEqual(subtitleLinesFromFrames([]), []);
   assert.deepEqual(subtitleLinesFromFrames([frame([]), frame(null), { lines: 'broken' }]), []);
 });
@@ -49,6 +55,12 @@ test('only text at the bottom centre counts: money counters, signs, button hints
   ]);
   assert.deepEqual(subtitleBoxes(f).map((l) => l.text), ['Stupid', 'Get in the car']); // top line first
   assert.deepEqual(subtitleLinesFromFrames([f], { start: 8 }), [{ start: 8, end: 8.5, text: 'Stupid Get in the car' }]);
+});
+
+test('text that stays on screen like a banner is not a subtitle', () => {
+  const banner = Array.from({ length: 24 }, () => frame([box('Meet me at the docks')])) // 12 seconds of the same line: a banner
+    .concat(Array.from({ length: 4 }, () => frame([box('Fine. See you there.')]))); // then two seconds of a real line
+  assert.deepEqual(subtitleLinesFromFrames(banner, { step: 0.5 }), [{ start: 12, end: 14, text: 'Fine. See you there.' }]);
 });
 
 test('two different lines are never taken for the same subtitle, however short', () => {
