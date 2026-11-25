@@ -173,6 +173,16 @@ test('titles already taken by other clips (`used`) are never given again — com
   assert.ok(items.every((t) => t.fileStem === t.title));
 });
 
+test('a plain title built from on-screen subtitles carries the words only — never the clip\'s time', () => {
+  const sub = { start: 90, end: 122, text: 'Yeah. Drugs work.', visual: null, subtitles: '[01:30] Good, \'cause, you know, being on the run\n[01:32] might involve some running.' };
+  const f = fixItem(undefined, sub, KW, VIDEO, new Set());
+  assert.equal(f.fallback, true);
+  assert.match(f.title, /^GTA 6 Endings - Good, 'cause, You Know, Being on the Run/);
+  assert.doesNotMatch(f.title, /\[|\d\d \d\d|\d:/); // no "[01:30]", no "01 30"
+  assert.equal(f.fileStem, f.title);
+  assert.ok(f.title.length <= TITLE_RULES.max);
+});
+
 test('a worse second answer is not used: the better first one is kept, and the log says so', async () => {
   const clips = Array.from({ length: 8 }, (_, i) => clip(i));
   let calls = 0;

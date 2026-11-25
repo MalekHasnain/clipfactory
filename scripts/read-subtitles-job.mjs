@@ -30,10 +30,10 @@ let subtitles;
 try {
   subtitles = await readSubtitles({ sourceFile: source, clips: meta.clips, work, language: meta.language || 'en', log: (m) => console.log(`  ${m}`) });
 } finally { await rm(work, { recursive: true, force: true }); }
-const withText = subtitles.filter(Boolean).length;
+// what was read now, or — when this reading found nothing for a clip — what an earlier reading kept with it
+const clips = meta.clips.map((c, i) => ({ ...c, subtitles: subtitles[i]?.text || c.subtitles || '' }));
+const withText = clips.filter((c) => c.subtitles).length;
 if (!withText) { console.log('Nothing to keep: this video has no on-screen subtitles. Nothing was changed.'); process.exit(0); }
-
-const clips = meta.clips.map((c, i) => ({ ...c, subtitles: subtitles[i]?.text || '' }));
 try {
   await applyTitles(jobDir, meta, clips, { logLine: () => `===== ${nowLocal()}: on-screen subtitles read for ${withText} of ${clips.length} clip${clips.length === 1 ? '' : 's'} and kept with them =====` });
 } catch (e) { console.error(e.message); process.exit(1); }
@@ -41,5 +41,5 @@ console.log(`Done: subtitles kept with ${withText} of ${clips.length} clip${clip
 for (const [i, c] of clips.entries()) {
   console.log(`\n${i + 1}. ${c.title}`);
   if (subtitles[i]) for (const l of subtitles[i].lines) console.log(`     [${fmtTime(l.start)}] ${l.text}`);
-  else console.log('     (no on-screen subtitles found in this clip)');
+  else console.log(c.subtitles ? '     (nothing read this time; what an earlier reading kept stays)' : '     (no on-screen subtitles found in this clip)');
 }

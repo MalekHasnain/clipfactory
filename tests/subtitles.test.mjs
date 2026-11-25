@@ -57,7 +57,7 @@ test('only text at the bottom centre counts: money counters, signs, button hints
   assert.deepEqual(subtitleLinesFromFrames([f], { start: 8 }), [{ start: 8, end: 8.5, text: 'Stupid Get in the car' }]);
 });
 
-test('real pictures from a game video: the dialogue line is kept, the game\'s task text below it and signs in capitals are not', () => {
+test('boxes typed from real pictures of a game video: the dialogue line is kept, the game\'s task text below it and signs in capitals are not', () => {
   const dialogue = (text, y = 0.18) => ({ text, x: 0.3, y, w: 0.4, h: 0.06 });
   const task = (text) => ({ text, x: 0.4, y: 0.06, w: 0.2, h: 0.055 }); // "Get in the car" — shown under the dialogue
   const frames = [
@@ -100,7 +100,7 @@ test('a flickering watermark above the dialogue is left out; a second subtitle l
   assert.deepEqual(subtitleLinesFromFrames(pair).map((l) => l.text), ['Stupid Get in the car', "It's okay. It'll all be over soon."]);
 });
 
-test('a watermark that is read in every picture, higher up than the dialogue, never decides where the subtitles are', () => {
+test('boxes typed from job 001, clip 2 — a watermark that is read in every picture, higher up than the dialogue, never decides where the subtitles are', () => {
   // from job 001, clip 2: 51 pictures; the dialogue sits lower than the watermark and is read less often
   const say = (text) => ({ text, x: 0.2, y: 0.18, w: 0.6, h: 0.03 });
   const mark = (text) => ({ text, x: 0.42, y: 0.54, w: 0.16, h: 0.03 });
@@ -117,6 +117,18 @@ test('a task text shown as often as the dialogue, under it, is the game\'s — a
   const task = { text: 'Get in the car', x: 0.45, y: 0.03, w: 0.1, h: 0.025 };
   const frames = ['Hey, hey.', 'Hey, hey.', 'It\'s Leonida, baby.', 'It\'s Leonida, baby.', "Everybody thinks they're Jack fuckin' Howitzer.", 'Dirty, dope fiendin\' bums!', 'Dirty, dope fiendin\' bums!', 'Look what the law chased in...'].map((text) => frame([say(text), task]));
   assert.deepEqual(subtitleLinesFromFrames(frames).map((l) => l.text), ['Hey, hey.', "It's Leonida, baby.", "Everybody thinks they're Jack fuckin' Howitzer.", "Dirty, dope fiendin' bums!", 'Look what the law chased in...']);
+});
+
+test('the same line again after one unread picture is one subtitle; scripts written without spaces count their letters as words', () => {
+  const say = (text) => ({ text, x: 0.25, y: 0.18, w: 0.5, h: 0.03 });
+  const twice = [frame([say('You are lucky I didn\'t shoot you.')]), frame([say("You are lucky I didn't shoot you.")]), frame([]), frame([]), frame([say("You are lucky I didn't shoot you.")]), frame([say("You are lucky I didn't shoot you.")])];
+  assert.deepEqual(subtitleLinesFromFrames(twice, { start: 20, step: 0.5 }), [{ start: 20, end: 23, text: "You are lucky I didn't shoot you." }]);
+  assert.deepEqual(subtitleLinesFromFrames([frame([{ text: '你好，世界。', x: 0.4, y: 0.18, w: 0.2, h: 0.04 }])], { start: 1 }), [{ start: 1, end: 1.5, text: '你好，世界。' }]);
+  // odd reader output is harmless: no place, a place that is not a number, a very long text
+  const odd = frame([null, { text: 'Hello there friend' }, { text: 'Hello there friend', x: 'a', y: 'b', w: 1, h: 1 }, { text: 'word '.repeat(400), x: 0.3, y: 0.18, w: 0.4, h: 0.03 }]);
+  assert.doesNotThrow(() => subtitleLinesFromFrames([odd]));
+  assert.ok(subtitleLinesFromFrames([odd]).length <= 1);
+  assert.doesNotThrow(() => subtitleLinesFromFrames([frame([say('Hello there friend')])], { start: 'x', step: NaN }));
 });
 
 test('text that stays on screen like a banner is not a subtitle', () => {
@@ -146,9 +158,8 @@ const needsMac = MAC ? false : 'reads text with the Mac\'s own recognition (the 
 const HELPERS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'helpers');
 const sh = promisify(execFile);
 
-test('the real text reader: built once, reads the subtitles of a real video and ignores pictures without any', { skip: needsMac, timeout: 400000 }, async () => {
-  const built = await ensureOcrTool({});
-  if (!built) { assert.ok(true, 'this Mac has no Swift compiler, so the feature reports that it is off'); return; } // said plainly in the app's log
+test('the real text reader: built once, reads the subtitles of a real video and ignores pictures without any', { skip: needsMac, timeout: 400000 }, async (t) => {
+  if (!(await ensureOcrTool({}))) { t.skip('this Mac has no Swift compiler, so the text reader cannot be built'); return; }
   const dir = await mkdtemp(path.join(tmpdir(), 'cf-subtitles-test-'));
   try {
     // two pictures, each with one line of text in the lower middle (drawn by the Mac — this ffmpeg cannot draw text)
@@ -177,7 +188,14 @@ test('the real text reader: built once, reads the subtitles of a real video and 
     const logs2 = [];
     const none = await readSubtitles({ sourceFile: plain, clips: [0, 3, 6, 9].map((t) => ({ start: t, end: t + 2.5 })), work: dir, log: (m) => logs2.push(m) });
     assert.deepEqual(none, [null, null, null, null]);
-    assert.deepEqual(logs2, ['No on-screen subtitles found in this video — titles use the heard text.']);
+    assert.deepEqual(logs2, ['No on-screen subtitles in the first 3 clips, so the rest of the video was not read — titles use the heard text.']); // the 4th clip was not read
+    // every clip read, nothing found; and clips that could not be read are said to be just that
+    const logs3 = [];
+    assert.deepEqual(await readSubtitles({ sourceFile: plain, clips: [{ start: 1, end: 3 }, { start: 5, end: 7 }], work: dir, log: (m) => logs3.push(m) }), [null, null]);
+    assert.deepEqual(logs3, ['No on-screen subtitles found in this video — titles use the heard text.']);
+    const logs4 = [];
+    assert.deepEqual(await readSubtitles({ sourceFile: path.join(dir, 'not-there.mp4'), clips: [{ start: 1, end: 3 }], work: dir, log: (m) => logs4.push(m) }), [null]);
+    assert.deepEqual(logs4, ['On-screen subtitles could not be read (1 of 1 clip failed) — titles use the heard text.']);
     assert.deepEqual((await readdir(dir)).filter((f) => f.startsWith('subtitles')), []); // the pictures are cleaned up
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

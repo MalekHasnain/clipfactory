@@ -134,7 +134,7 @@ test('a whole job with a local recording, offline: folder → transcript → mom
   assert.ok(meta.started && meta.finished && meta.transcript.words >= 40 && meta.log === undefined, 'the record holds facts only, not the live log');
   assert.ok(!JSON.stringify(meta).includes('dummy-'), 'no key in the record');
   const log = await text(job.folder, 'job info', 'log.txt');
-  for (const line of ['Job folder:', 'Transcript saved: 8 sentences', 'moment', 'Main keyword: "GTA 6"', 'Reading the on-screen subtitles', 'No on-screen subtitles found in this video', 'Clip format: vertical 1080×1920, blurred background', 'Titles written for 2 clips', 'DONE — 2 clips saved in:']) assert.ok(log.includes(line), `log is missing: ${line}`);
+  for (const line of ['Job folder:', 'Transcript saved: 8 sentences', 'moment', 'Main keyword: "GTA 6"', 'On-screen subtitles are off ("Look at the picture" is unticked)', 'Clip format: vertical 1080×1920, blurred background', 'Titles written for 2 clips', 'DONE — 2 clips saved in:']) assert.ok(log.includes(line), `log is missing: ${line}`);
 
   // the real flow asked its three questions — and never the network
   assert.ok(llm.asked.some((q) => /Find \d+ of the BEST moments/.test(q)), 'moments were asked');
