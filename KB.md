@@ -22,7 +22,7 @@ kind; own code + free tools.
 | Transcript cache | `.cache/<sha1 of key>.json` — key = `yt:<videoId>` or `file:<path>|<size>|<mtime>` |
 | Temp files | `work/<job id>/` — removed when a job finishes |
 | Jobs from before 2026-11-25 | `exports/<old id>-<slug>/` (old layout, kept as archive) |
-| Tests | `tests/` — `node --test tests/` → 185 tests: 182 always, 3 only with `CLIPFACTORY_E2E=1` |
+| Tests | `tests/` — `node --test tests/` → 187 tests: 184 always, 3 only with `CLIPFACTORY_E2E=1` |
 
 ### Job folder layout
 ```
@@ -128,12 +128,15 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
 7. **On-screen subtitles, then titles** — before the titles the app reads the text written in the
    picture of every clip (many game videos carry their own subtitles). Two pictures a second from
    the lower 45 % of the clip, read by `bin/ocr-text` (built once from `tools/ocr-text.swift`; a
-   Mac and the Swift compiler are needed, otherwise the step is skipped with a log line).
+   Mac and the Swift compiler are needed, otherwise the step is skipped with a log line). It
+   runs only when "Look at the picture" is ticked (the same switch as the quiet-clip pictures)
+   and the full video is on this disk; otherwise the log says why it was skipped.
    `lib/subtitleLines.mjs` keeps only the dialogue: text at the bottom centre, real words, no
    sign in capitals, no channel banner, nothing that stands still, nothing that changes on its
    own (the game's task texts, a watermark). The lines with their times are the exact words for
    the title writer (trusted over the heard text), and are kept in the record (`subtitles`) and
-   the text pack. A video that shows no subtitles in its first three clips is not read further.
+   the text pack. A video that shows no subtitles in its first three clips is not read further
+   (the log says so; clips that could not be read are counted separately).
    No cost (local); about 2–7 s per clip; the first reading after a restart can take a minute.
    Then the titles: up to 8 clips per AI call, using each clip's on-screen subtitles, its
    transcript excerpt and — for clips with fewer than 30 spoken words — a picture description
@@ -242,6 +245,8 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
   a change → second subtitle lines were lost; caught by a test. (5) The JavaScript bridge to the
   Vision framework (`osascript`) failed on repeated calls → a 44-line Swift helper built once
   with `swiftc`; this Mac's ffmpeg has no `drawtext`, so the tests draw their subtitles with CoreText.
+  (6) A plain title built from the stored subtitle lines began with the clip's time ("… - 00 05
+  Look What The Law Chased") — fifth review; the times are stripped before a title is built.
 - **Invented transcript text.** Whisper repeats made-up sentences on music/silence (934 of 1 594
   lines in one GTA video) and drifts into German on low-quality audio. Fixes: best audio track
   (not the smallest), Silero speech detection, filters in `cleanSegments` (a line 6+ times in a
