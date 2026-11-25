@@ -195,6 +195,8 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
 - **Re-cut `--into clips`** would silently overwrite the real clips; `--into` takes one plain new
   folder name only (not a job folder, not a path, not a folder that already holds another format).
 - **Landscape format from a portrait (phone) video** failed on every clip: the filter lacked `scale=`.
+- **A phone video stored sideways** was measured as wide (ffprobe reports the stored size), so
+  the landscape format made a 406×720 clip. `probeFile` now reads the turn note.
 - **Half-changed jobs.** The title script renamed clip 1 and then stopped at a missing clip 2.
   Now every check runs before the first rename, renames go in two steps (names that swap cannot
   overwrite each other), and old text packs are kept in `job info/old titles/<n>/`.
@@ -268,10 +270,12 @@ requests sent from other websites (Origin header checked), accepts only JSON pos
 - Job 001 also has `clips - blurred background/` (second vertical style, made with the re-cut script).
 - Jobs 002–006 were made with the default "zoomed to fill" style from 720p copies (soft edges by
   design). The blurred-background style can be added later with the re-cut script (no new download).
-- Phone-shot (vertical) source videos are not handled well yet: the download rule caps by height,
-  so a vertical video gets a smaller copy than ideal and may be downloaded again for every job
-  (reviewer's inference from the code, not tried live); a phone video with rotation metadata in
-  the landscape format gives a small picture (reviewer measured 406×720) — only a log note.
+- Phone-shot (vertical) YOUTUBE videos: the download rule caps by height, so a vertical video
+  gets a smaller copy than ideal and may be downloaded again for every job (inference from the
+  code, not tried live — no vertical test video was found).
+- A phone video stored sideways (a "turn 90°" note) is now measured as the picture shown
+  (`probeFile` reads the turn note), so every format handles it; measured 2026-11-25: the
+  landscape format of a turned 1280×720 file gave 406×720 before, 480×854 at quality 480 now.
 - Not checked: 1080/1440/4K downloads; the look of the page in Safari.
 
 ## Change rules
