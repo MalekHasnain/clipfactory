@@ -22,7 +22,7 @@ kind; own code + free tools.
 | Transcript cache | `.cache/<sha1 of key>.json` — key = `yt:<videoId>` or `file:<path>|<size>|<mtime>` |
 | Temp files | `work/<job id>/` — removed when a job finishes |
 | Jobs from before 2026-11-25 | `exports/<old id>-<slug>/` (old layout, kept as archive) |
-| Tests | `tests/` — `node --test tests/` → 174 tests: 171 always, 3 only with `CLIPFACTORY_E2E=1` |
+| Tests | `tests/` — `node --test tests/` → 175 tests: 172 always, 3 only with `CLIPFACTORY_E2E=1` |
 
 ### Job folder layout
 ```
@@ -68,7 +68,7 @@ kind; own code + free tools.
 | `scripts/keep-old-clips.mjs` | Moves the clips of an old-layout job into the new job folder. |
 | `scripts/refit-job-titles.mjs` | Brings an existing job's titles/file names in line with the current title rules (no AI). |
 | `scripts/retitle-job.mjs` | Asks the AI again for the titles of some or all clips of an existing job (`--only 3,9`, `--facts "<checked facts>"`, `--dry-run` saves a proposal, `--apply` applies exactly it). |
-| `scripts/job-titles.mjs` | Shared by the two title scripts: reads the job, applies new titles safely (checks first, plan on disk, two repeatable steps, old text packs kept). Not a program. |
+| `scripts/job-titles.mjs` | Shared by the two title scripts: reads the job, applies new titles safely (checks first; the plan with old and new names goes to disk first; two repeatable steps; old text packs put away before new ones are written; an interrupted run is finished by the next start). Not a program. |
 | `scripts/recut-job-clips.mjs` | Re-cuts an existing job's clips into another clip format (old clips archived). |
 
 ## API (all JSON)
